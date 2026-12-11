@@ -12,7 +12,7 @@ PACKAGE = Path(__file__).resolve().parent
 PAYLOAD = PACKAGE / 'application'
 
 
-def write_file(origin, target, *, replace=False):
+def write_file(origin, target, *, replace=False, executable=False):
     if target.is_symlink():
         raise ValueError(f'Le chemin {target} est un lien. Déplace-le avant d’installer.')
     if target.exists() and not replace:
@@ -23,7 +23,8 @@ def write_file(origin, target, *, replace=False):
     temporary = Path(temporary)
     try:
         shutil.copyfile(origin, temporary)
-        temporary.chmod(stat.S_IMODE(origin.stat().st_mode))
+        permissions = stat.S_IMODE(origin.stat().st_mode)
+        temporary.chmod(permissions | stat.S_IXUSR if executable else permissions)
         temporary.replace(target)
     finally:
         temporary.unlink(missing_ok=True)
@@ -62,8 +63,8 @@ def install(add_extensions=True, add_shortcuts=True):
         if target.is_symlink() or (target.is_file() and 'atelier-bureau' not in target.read_text(errors='replace')):
             raise ValueError(f'Le fichier {target} est déjà utilisé par un autre programme.')
     for origin, name in launchers:
-        write_file(data / origin, binary / name, replace=True)
-    write_file(resources / 'kitty-launcher', binary / 'kitty-madoka')
+        write_file(data / origin, binary / name, replace=True, executable=True)
+    write_file(resources / 'kitty-launcher', binary / 'kitty-madoka', executable=True)
     sys.path.insert(0, str(data))
     import desktop_tools as desktop
     applications = home / '.local/share/applications'

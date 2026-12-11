@@ -4,7 +4,11 @@ Atelier du bureau est une application GTK pour personnaliser Ubuntu. Elle rassem
 
 ## Installation sur Ubuntu 24.04 LTS
 
-La version de référence utilise GNOME Shell 46. Ouvre un terminal dans ta session Ubuntu, puis exécute ces commandes.
+La version de référence utilise GNOME Shell 46. Accepte d’abord l’invitation au dépôt privé et ouvre ce dépôt en étant connecté à GitHub.
+
+**Depuis le navigateur.** Choisis **Code → Download ZIP**, extrais le fichier et ouvre un terminal dans le dossier extrait. Lance ensuite `/usr/bin/python3 installer.py`.
+
+**Avec Git.** Si ton terminal est déjà connecté à GitHub, exécute ces commandes.
 
 ```bash
 git clone https://github.com/SachaDriver/appCustom.git

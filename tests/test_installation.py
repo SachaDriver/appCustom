@@ -46,6 +46,8 @@ class InstallationTests(unittest.TestCase):
             self.assertTrue(os.access(path, os.X_OK))
             if shutil.which('desktop-file-validate'):
                 subprocess.run(['desktop-file-validate', str(path)], check=True)
+        for name in ('atelier-bureau', 'mode-bureau', 'kitty-madoka'):
+            self.assertTrue(os.access(self.home / '.local/bin' / name, os.X_OK))
         for name in ('atelier.py', 'interface.py', 'backups.py', 'sources.py'):
             self.assertTrue((self.data / name).is_file())
         self.assertFalse((self.data / 'preferences.json').exists())
