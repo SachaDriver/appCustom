@@ -5,6 +5,7 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 
 from gi.repository import Gio, GLib
@@ -442,7 +443,9 @@ def prepare_extensions():
 
 
 def import_cursor_theme(source):
-    source = source.resolve(strict=True)
+    source = Path(source).resolve(strict=True)
+    if source.is_file() and source.suffix.lower() == '.zip':
+        return import_cursor_pack(source)
     cursors = source / 'cursors'
     if not cursors.is_dir() or not (source / 'index.theme').is_file():
         raise ValueError('Choisis le dossier d’un thème de curseur Linux avec index.theme et cursors.')
@@ -461,3 +464,50 @@ def import_cursor_theme(source):
         shutil.copytree(source, working, symlinks=True)
         working.rename(target)
     return name
+
+
+def import_cursor_pack(source):
+    source = Path(source).resolve(strict=True)
+    if source.suffix.lower() != '.zip' or not zipfile.is_zipfile(source):
+        raise ValueError('Choisis une archive ZIP de curseurs lisible.')
+    icon_root = core.HOME / '.local/share/icons'
+    icon_root.mkdir(parents=True, exist_ok=True)
+    installed = []
+    with zipfile.ZipFile(source) as archive:
+        members = archive.infolist()
+        expanded = sum(member.file_size for member in members)
+        if len(members) > 4000 or expanded > 300 * 1024 * 1024 or 2 * expanded > shutil.disk_usage(icon_root).free:
+            raise ValueError('Cette archive dépasse la limite de taille pour un pack de curseurs.')
+        for member in members:
+            path = Path(member.filename.replace('\\', '/'))
+            if ('\\' in member.filename or path.is_absolute() or '..' in path.parts
+                    or stat.S_ISLNK(member.external_attr >> 16)):
+                raise ValueError('L’archive contient un chemin ou un lien incompatible.')
+        with tempfile.TemporaryDirectory(dir=icon_root, prefix='.atelier-pack-') as scratch:
+            unpacked = Path(scratch) / 'pack'
+            unpacked.mkdir()
+            archive.extractall(unpacked)
+            themes = sorted((index.parent for index in unpacked.rglob('index.theme')
+                             if (index.parent / 'cursors').is_dir()), key=lambda path: len(path.parts))
+            selected = []
+            for theme in themes:
+                if not any(theme == parent or theme.is_relative_to(parent) for parent in selected):
+                    selected.append(theme)
+            if not selected:
+                raise ValueError('Aucun thème XCursor avec index.theme et cursors n’a été trouvé dans le ZIP.')
+            names = [theme.name for theme in selected]
+            if len(names) != len(set(names)):
+                raise ValueError('Le pack contient plusieurs thèmes qui portent le même nom de dossier.')
+            existing = [name for name in names if (icon_root / name).exists() or (icon_root / name).is_symlink()]
+            if existing:
+                raise ValueError('Ces thèmes existent déjà dans ton compte : ' + ', '.join(existing))
+            for theme in selected:
+                if not (theme / 'index.theme').is_file():
+                    raise ValueError('Un thème du pack ne possède plus son fichier index.theme.')
+                for item in theme.rglob('*'):
+                    if item.is_symlink() and (Path(item.readlink()).is_absolute() or
+                                              not item.resolve().is_relative_to(theme)):
+                        raise ValueError('Le pack contient un lien vers un fichier extérieur à un thème.')
+            for theme in selected:
+                installed.append(import_cursor_theme(theme))
+    return installed[0] if len(installed) == 1 else ', '.join(installed)

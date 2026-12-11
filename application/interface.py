@@ -206,8 +206,10 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             'Importer des fonds', Gtk.FileChooserAction.OPEN, self.import_files, multiple=True), True)
         import_button.set_tooltip_text('Sélectionne une ou plusieurs images, vidéos ou archives ZIP.')
         toolbar.append(import_button)
-        toolbar.append(button('Importer un dossier…', lambda _: self.choose(
-            'Importer un projet Wallpaper Engine', Gtk.FileChooserAction.SELECT_FOLDER, self.import_file)))
+        project_button = button('Importer un projet complet…', lambda _: self.choose(
+            'Choisir le dossier du projet Wallpaper Engine', Gtk.FileChooserAction.SELECT_FOLDER, self.import_file))
+        project_button.set_tooltip_text('Choisis le dossier qui contient project.json et tous les fichiers de la scène.')
+        toolbar.append(project_button)
         note = label('Dépose tes fichiers dans cet onglet', 'drop-note', wrap=True)
         toolbar.append(note)
         page.append(toolbar)
@@ -544,6 +546,8 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         return bool(paths)
 
     def import_files(self, paths):
+        paths = core.group_project_sources(paths)
+
         def store():
             imported, failed = [], []
             for path in paths:
@@ -833,7 +837,14 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         cursor.append(setting_row('Taille du curseur', self.cursor_size))
         page.append(cursor)
         page.append(button('Appliquer le curseur', self.save_cursor))
-        page.append(button('Importer un thème de curseur…', self.choose_cursor_theme))
+        cursor_imports = Gtk.Box(spacing=8)
+        cursor_imports.append(button('Importer un dossier de curseur…', self.choose_cursor_theme))
+        cursor_imports.append(button('Importer un pack ZIP…', self.choose_cursor_pack))
+        page.append(cursor_imports)
+        page.append(label('Ou assemble chaque forme depuis les thèmes installés. Importer un pack le rend disponible ici sans activer tout son contenu.', 'dim-label', wrap=True))
+        self.cursor_role_rows = {}
+        self.build_cursor_role_rows(page)
+        page.append(button('Appliquer les formes sélectionnées', self.save_cursor_mix, True))
         settings = core.kitty_values()
         kitty = column(8)
         kitty.add_css_class('card')
@@ -865,11 +876,72 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         def finish(theme):
             self.cursor_themes = core.cursor_themes()
             self.cursor.set_model(Gtk.StringList.new(self.cursor_themes))
-            self.cursor.set_selected(self.cursor_themes.index(theme))
-            self.report('Thème importé. Clique sur Appliquer le curseur pour l’utiliser.')
+            self.refresh_cursor_role_rows()
+            self.report(f'Thème {theme} importé. Il est disponible dans les sélecteurs par forme.')
 
         self.choose('Choisir un dossier de thème XCursor', Gtk.FileChooserAction.SELECT_FOLDER,
                     lambda path: self.perform('Import du thème…', lambda: desktop.import_cursor_theme(path), finish))
+
+    def choose_cursor_pack(self, _widget):
+        def finish(theme):
+            self.cursor_themes = core.cursor_themes()
+            self.cursor.set_model(Gtk.StringList.new(self.cursor_themes))
+            self.refresh_cursor_role_rows()
+            self.report(f'Pack importé · {theme}. Il n’a pas été activé.')
+
+        self.choose('Choisir un pack ZIP de curseurs', Gtk.FileChooserAction.OPEN,
+                    lambda path: self.perform('Import du pack…', lambda: desktop.import_cursor_pack(path), finish),
+                    suffixes={'.zip'})
+
+    def build_cursor_role_rows(self, page):
+        panel = column(8)
+        panel.add_css_class('card')
+        initial = core.load().get('cursor_role_sources', {})
+        self.cursor_role_rows.clear()
+        for role, (title, _aliases) in core.CURSOR_ROLES.items():
+            candidates = core.cursor_role_candidates(role)
+            names = [f'{theme} · {alias}' for theme, alias in candidates] or ['Aucun curseur compatible']
+            dropdown = Gtk.DropDown.new_from_strings(names)
+            preferred = initial.get(role, {})
+            selected = next((index for index, value in enumerate(candidates)
+                             if value == (preferred.get('theme'), preferred.get('cursor'))), None)
+            if selected is None:
+                active = Gio.Settings.new('org.gnome.desktop.interface').get_string('cursor-theme')
+                selected = next((index for index, value in enumerate(candidates) if value[0] == active), 0)
+            dropdown.set_selected(selected if candidates else 0)
+            dropdown.set_sensitive(bool(candidates))
+            panel.append(setting_row(title, dropdown))
+            self.cursor_role_rows[role] = (dropdown, candidates)
+        page.append(panel)
+
+    def refresh_cursor_role_rows(self):
+        for role, (dropdown, old_candidates) in self.cursor_role_rows.items():
+            candidates = core.cursor_role_candidates(role)
+            previous = old_candidates[dropdown.get_selected()] if old_candidates and dropdown.get_selected() < len(old_candidates) else None
+            names = [f'{theme} · {alias}' for theme, alias in candidates] or ['Aucun curseur compatible']
+            dropdown.set_model(Gtk.StringList.new(names))
+            dropdown.set_sensitive(bool(candidates))
+            dropdown.set_selected(candidates.index(previous) if previous in candidates else 0)
+            self.cursor_role_rows[role] = (dropdown, candidates)
+
+    def save_cursor_mix(self, _widget):
+        selections = {}
+        for role, (dropdown, candidates) in self.cursor_role_rows.items():
+            index = dropdown.get_selected()
+            if not candidates or index >= len(candidates):
+                self.report('Importe un thème qui fournit cette forme de curseur avant de continuer.')
+                return
+            theme, cursor = candidates[index]
+            selections[role] = {'theme': theme, 'cursor': cursor}
+        size = round(self.cursor_size.get_value())
+
+        def apply():
+            theme = core.create_cursor_mix(selections)
+            core.apply_cursor(theme, size)
+            return theme
+
+        self.perform('Assemblage des curseurs…', apply,
+                     lambda theme: self.report(f'Curseurs assemblés et appliqués · {theme}.'))
 
     def toggle_kitty_animation(self, switch, _property):
         enabled = switch.get_active()

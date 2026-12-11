@@ -35,6 +35,22 @@ MODE = HOME / '.local/bin/mode-bureau'
 IMAGE_SUFFIXES = {'.png', '.jpg', '.jpeg', '.webp', '.avif', '.bmp', '.svg'}
 VIDEO_SUFFIXES = {'.mp4', '.webm', '.mkv', '.mov', '.m4v'}
 KINDS = {'image': 'Image fixe', 'video': 'Vidéo', 'engine': 'Wallpaper Engine', 'yoru': 'Parallaxe'}
+CURSOR_ROLES = {
+    'normal': ('Pointeur normal', ('left_ptr', 'default', 'arrow', 'top_left_arrow', 'right_ptr', 'icon', 'target')),
+    'link': ('Lien et sélection', ('hand2', 'hand', 'hand1', 'pointer', 'link', 'pointing-hand', 'grab', 'openhand')),
+    'text': ('Sélection de texte', ('xterm', 'ibeam', 'text', 'vertical-text')),
+    'busy': ('Chargement', ('watch', 'wait', 'half-busy')),
+    'progress': ('Chargement avec pointeur', ('left_ptr_watch', 'progress')),
+    'help': ('Aide', ('question_arrow', 'help', 'whats_this', 'context-menu')),
+    'move': ('Déplacement', ('fleur', 'move', 'size-all', 'size_all', 'closedhand', 'grabbing')),
+    'resize_h': ('Redimensionnement horizontal', ('sb_h_double_arrow', 'ew-resize', 'e-resize', 'w-resize', 'col-resize')),
+    'resize_v': ('Redimensionnement vertical', ('sb_v_double_arrow', 'ns-resize', 'n-resize', 's-resize', 'row-resize')),
+    'resize_diag_a': ('Redimensionnement diagonal ↘', ('bd_double_arrow', 'nwse-resize', 'se-resize', 'nw-resize')),
+    'resize_diag_b': ('Redimensionnement diagonal ↗', ('fd_double_arrow', 'nesw-resize', 'ne-resize', 'sw-resize')),
+    'precision': ('Précision', ('crosshair', 'cross', 'tcross', 'cell', 'color-picker')),
+    'forbidden': ('Action interdite', ('not-allowed', 'forbidden', 'no-drop', 'crossed_circle', 'X_cursor')),
+}
+CURSOR_MIX_PREFIX = 'Atelier-Mix-'
 COLORS = {'panel': '#141414', 'menu': '#181818', 'text': '#f5f5f5',
           'accent': '#d7d7d7', 'dock': '#e2e2e2', 'files': '#161616',
           'firefox': '#191919'}
@@ -169,16 +185,46 @@ def file_kind(path):
     raise ValueError('Formats acceptés : images, vidéos, dossiers Wallpaper Engine, .pkg et .zip.')
 
 
+def group_project_sources(paths):
+    paths = list(dict.fromkeys(Path(path) for path in paths))
+    roots = set()
+    for path in paths:
+        if path.is_dir() and (path / 'project.json').is_file():
+            roots.add(path)
+            continue
+        if path.is_file() and path.suffix.lower() not in IMAGE_SUFFIXES | VIDEO_SUFFIXES | {'.zip'}:
+            project = next((parent for parent in path.parents if (parent / 'project.json').is_file()), None)
+            if project is not None:
+                roots.add(project)
+    grouped = [path for path in paths if not any(path == root or path.is_relative_to(root) for root in roots)]
+    return list(dict.fromkeys([*grouped, *sorted(roots)]))
+
+
 def unpack_scene(source, destination):
     if source.is_dir() or source.suffix.lower() == '.pkg':
         folder = source if source.is_dir() else source.parent
         if not (folder / 'project.json').is_file():
             raise ValueError('Sélectionne le dossier complet de la scène, avec project.json.')
-        shutil.copytree(folder, destination, dirs_exist_ok=True,
-                        ignore=lambda parent, names: [name for name in names if (Path(parent) / name).is_symlink()])
+        size = 0
+        count = 0
+        for entry in folder.rglob('*'):
+            count += 1
+            if count > 30_000:
+                raise ValueError('Le dossier contient trop de fichiers pour être importé comme une scène.')
+            if entry.is_symlink():
+                raise ValueError(f'Le projet contient un lien symbolique non pris en charge : {entry.name}.')
+            if entry.is_file():
+                size += entry.stat().st_size
+        if size > 4 * 1024**3 or size > shutil.disk_usage(destination).free:
+            raise ValueError('Le projet dépasse la taille maximale ou l’espace disque disponible.')
+        shutil.copytree(folder, destination, dirs_exist_ok=True)
         return destination
     with zipfile.ZipFile(source) as archive:
-        for member in archive.infolist():
+        members = archive.infolist()
+        expanded = sum(member.file_size for member in members)
+        if len(members) > 30_000 or expanded > 4 * 1024**3 or expanded > shutil.disk_usage(destination).free:
+            raise ValueError('L’archive dépasse la taille maximale ou l’espace disque disponible.')
+        for member in members:
             parts = PurePosixPath(member.filename)
             if parts.is_absolute() or '..' in parts.parts or stat.S_ISLNK(member.external_attr >> 16):
                 raise ValueError('L’archive contient un chemin ou un lien incompatible.')
@@ -825,6 +871,84 @@ def cursor_themes():
     installed = {path.parent.name for root in roots for path in root.glob('*/cursors') if path.is_dir()}
     installed.discard('default')
     return sorted(installed | {'Yaru'}, key=str.casefold)
+
+
+def cursor_role_candidates(role):
+    if role not in CURSOR_ROLES:
+        raise ValueError('Type de curseur inconnu.')
+    aliases = CURSOR_ROLES[role][1]
+    candidates = []
+    roots = (HOME / '.icons', HOME / '.local/share/icons', Path('/usr/share/icons'))
+    for theme in cursor_themes():
+        folder = next((root / theme / 'cursors' for root in roots
+                       if (root / theme / 'cursors').is_dir()), None)
+        if folder is None:
+            continue
+        for alias in aliases:
+            path = folder / alias
+            try:
+                resolved = path.resolve(strict=True)
+                if path.is_file() and any(resolved.is_relative_to(root.resolve()) for root in roots if root.is_dir()):
+                    candidates.append((theme, alias))
+                    break
+            except (OSError, RuntimeError):
+                continue
+    return candidates
+
+
+def create_cursor_mix(selections):
+    if not isinstance(selections, dict) or set(selections) != set(CURSOR_ROLES):
+        raise ValueError('Choisis une source pour chaque forme de curseur.')
+    root = HOME / '.local/share/icons'
+    root.mkdir(parents=True, exist_ok=True)
+    normalized = {}
+    resolved_sources = {}
+    for role, selection in selections.items():
+        if not isinstance(selection, dict):
+            raise ValueError('Une sélection de curseur est invalide.')
+        theme, alias = selection.get('theme'), selection.get('cursor')
+        if (not isinstance(theme, str) or theme not in cursor_themes() or
+                (theme, alias) not in cursor_role_candidates(role)):
+            raise ValueError(f'La source choisie pour « {CURSOR_ROLES[role][0]} » est introuvable.')
+        folder = next(root_ / theme / 'cursors' for root_ in
+                      (HOME / '.icons', HOME / '.local/share/icons', Path('/usr/share/icons'))
+                      if (root_ / theme / 'cursors').is_dir())
+        cursor = folder / alias
+        normalized[role] = {'theme': theme, 'cursor': alias}
+        resolved_sources[role] = cursor.resolve(strict=True)
+    import hashlib
+    payload = json.dumps(normalized, sort_keys=True, ensure_ascii=False).encode()
+    name = CURSOR_MIX_PREFIX + hashlib.sha256(payload).hexdigest()[:12]
+    target = root / name
+    marker = target / 'index.theme'
+    if target.is_symlink() or (target.exists() and
+                               (not marker.is_file() or 'X-Atelier-Custom=true' not in marker.read_text())):
+        raise ValueError('Un dossier existant empêche de créer ce profil de curseur.')
+    if target.exists() and not (target / 'cursors').is_dir():
+        shutil.rmtree(target)
+    if not (target / 'cursors').is_dir():
+        with tempfile.TemporaryDirectory(dir=root, prefix='.atelier-mix-') as scratch:
+            staging = Path(scratch) / name
+            cursors = staging / 'cursors'
+            cursors.mkdir(parents=True)
+            for role, (_, aliases) in CURSOR_ROLES.items():
+                canonical = aliases[0]
+                shutil.copy2(resolved_sources[role], cursors / canonical)
+                for alias in aliases[1:]:
+                    (cursors / alias).symlink_to(canonical)
+            atomic_text(staging / 'index.theme',
+                        f'[Icon Theme]\nName={name}\nComment=Curseurs assemblés dans Atelier du bureau\n'
+                        'Inherits=Yaru\nX-Atelier-Custom=true\n')
+            try:
+                staging.rename(target)
+            except FileExistsError:
+                pass
+    with wallpaper_lock():
+        prefs = load()
+        prefs['cursor_role_sources'] = normalized
+        prefs['cursor_mix_theme'] = name
+        save(prefs)
+    return name
 
 
 def apply_cursor(theme, size):

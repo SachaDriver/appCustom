@@ -25,6 +25,7 @@ PREFS = {
                 'desktop_options'),
     'wallpapers': ('animated_wallpaper', 'fixed_wallpaper', 'last_wallpaper', 'default_background',
                    'engine_assets', 'resume_engine', 'favorites', 'wallpaper_names'),
+    'terminal': ('cursor_role_sources', 'cursor_mix_theme'),
 }
 DOCK_KEYS = ('dock-position', 'dash-max-icon-size', 'transparency-mode', 'background-opacity', 'click-action',
              'show-mounts-network', 'custom-theme-customize-running-dots', 'custom-theme-running-dots-color')

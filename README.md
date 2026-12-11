@@ -30,10 +30,10 @@ Pour voir les fonctionnalités disponibles sur ton poste, lance `./install.sh --
 
 | Onglet | Tu peux y faire |
 | --- | --- |
-| Fonds d’écran | Importer des fichiers ou un projet, chercher et trier, gérer les favoris et choisir le fond de chaque mode. Une vidéo peut servir à créer une image fixe pour le mode sérieux. |
+| Fonds d’écran | Importer des fichiers ou un projet complet, chercher et trier, gérer les favoris et choisir le fond de chaque mode. Une scène Wallpaper Engine peut être importée par son dossier complet ou par archive ZIP. Si tu sélectionnes ses fichiers ensemble, Atelier les regroupe depuis `project.json` et conserve leur arborescence. Une vidéo peut servir à créer une image fixe pour le mode sérieux. |
 | En ligne | Chercher des images publiques sur Wallhaven et importer des fiches ou liens de téléchargement publics de VSThemes. |
 | Couleurs et Bureau | Régler le dock, la barre du haut, les menus GTK, les couleurs, l’accueil Firefox et les actions de Fichiers. |
-| Animations et Kitty et curseur | Régler les effets que ton installation prend en charge, personnaliser Kitty et importer un thème de curseur Linux. |
+| Animations et Kitty et curseur | Régler les effets que ton installation prend en charge, personnaliser Kitty, importer un thème XCursor ou un pack ZIP, puis choisir séparément la forme normale, le lien, le texte, le chargement, le déplacement et les redimensionnements. Le pack importé reste inactif jusqu’à son application. |
 | Modes et Raccourcis | Passer entre **Animé** et **Sérieux** et créer ou réparer les lanceurs sur le Bureau. |
 | Sauvegardes | Enregistrer les réglages, récupérer des éléments par catégorie et remettre les styles Firefox dans un profil récent. |
 

@@ -15,7 +15,9 @@ def take_mode(mode):
     settings = Gio.Settings.new('org.gnome.desktop.interface')
     core.checked(settings.set_boolean('enable-animations', animated), 'les animations GNOME')
     themes = core.cursor_themes()
-    theme = 'MadokaMagica' if animated and 'MadokaMagica' in themes else 'Yaru'
+    prefs = core.load()
+    custom = prefs.get('cursor_mix_theme') if animated else None
+    theme = custom if custom in themes else ('MadokaMagica' if animated and 'MadokaMagica' in themes else 'Yaru')
     core.apply_cursor(theme, settings.get_int('cursor-size'))
     if desktop.GENIE in extensions:
         core.set_extension(desktop.GENIE, False)
