@@ -1,0 +1,5 @@
+/* #overviewGroup with !important outranks Blur My Shell's hover rule (#15). */
+#overviewGroup #dash .dash-item-container .overview-tile:hover .overview-icon {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}

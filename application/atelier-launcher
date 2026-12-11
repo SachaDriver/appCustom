@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+app_id=local.desktop.AtelierBureau
+if ! /usr/bin/busctl --user --quiet status "$app_id" >/dev/null 2>&1; then
+    /usr/bin/systemd-run --user --quiet --collect --unit=atelier-bureau.service \
+        --property=Type=dbus --property="BusName=$app_id" \
+        --property=PartOf=graphical-session.target -- \
+        /usr/bin/python3 "$HOME/.local/share/atelier-bureau/interface.py" ||
+        /usr/bin/busctl --user --quiet status "$app_id" >/dev/null 2>&1
+fi
+exec /usr/bin/gapplication launch "$app_id"

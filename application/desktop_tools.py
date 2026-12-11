@@ -1,0 +1,463 @@
+import base64
+import configparser
+import re
+import shutil
+import stat
+import subprocess
+import tempfile
+from pathlib import Path
+
+from gi.repository import Gio, GLib
+
+import atelier as core
+
+GENIE = 'compiz-alike-magic-lamp-effect@hermes83.github.com'
+LOCK = 'yoru-lockscreen@local'
+CLOCK = 'horloge-bureau-fond@local'
+FLOURISH_SCHEMA = 'org.gnome.shell.extensions.flourish'
+SHORTCUTS = {
+    'atelier': ('atelier-bureau.desktop', 'Atelier du bureau', 'preferences-desktop-wallpaper'),
+    'anime': ('mode-anime.desktop', 'Mode animé', 'preferences-desktop-wallpaper'),
+    'serieux': ('mode-serieux.desktop', 'Mode sérieux', 'utilities-terminal'),
+    'image-firefox': ('image-firefox.desktop', 'Image Firefox', 'firefox'),
+}
+PANEL = {
+    'clock-show-date': 'Date dans la barre du haut',
+    'clock-show-weekday': 'Jour de la semaine',
+    'clock-show-seconds': 'Secondes',
+    'show-battery-percentage': 'Pourcentage de batterie',
+}
+SHELL_FEATURES = {
+    'genie': (GENIE, 'Réduction et restauration effet Génie'),
+    'lock': (LOCK, 'Image personnalisée du verrouillage'),
+    'clock': (CLOCK, 'Horloge sur le fond du bureau'),
+}
+FX_PREFS = (
+    'toolkit.legacyUserProfileCustomizations.stylesheets',
+    'widget.transparent-windows',
+    'browser.tabs.allow_transparent_browser',
+    'mozilla.widget.use-argb-visuals',
+)
+
+
+def special_directory(kind):
+    enum = {'desktop': GLib.UserDirectory.DIRECTORY_DESKTOP,
+            'templates': GLib.UserDirectory.DIRECTORY_TEMPLATES}[kind]
+    value = GLib.get_user_special_dir(enum)
+    if value and Path(value) != core.HOME:
+        return Path(value)
+    return core.HOME / {'desktop': 'Desktop', 'templates': 'Templates'}[kind]
+
+
+def launch_target(action):
+    if action not in SHORTCUTS:
+        raise ValueError('Action de raccourci inconnue.')
+    binary = core.HOME / '.local/bin' / ('atelier-bureau' if action == 'atelier' else 'mode-bureau')
+    return (str(binary),) if action == 'atelier' else (str(binary), action)
+
+
+def desktop_exec(argv):
+    def quote(arg):
+        safe = ''.join('\\' + char if char in '\\"$\x60' else char for char in arg)
+        return '"' + safe.replace('%', '%%').replace('\\', '\\\\') + '"'
+    return ' '.join(quote(arg) for arg in argv)
+
+
+def launcher_text(action, name=None):
+    if name and (not name.strip() or len(name) > 80 or any(ord(char) < 32 or char == '\\' for char in name)):
+        raise ValueError('Le nom doit contenir au plus 80 caractères, sur une ligne.')
+    _, default, icon = SHORTCUTS[action]
+    return (f'[Desktop Entry]\nType=Application\nName={name or default}\n'
+            f'Exec={desktop_exec(launch_target(action))}\nIcon={icon}\n'
+            f'Terminal=false\nCategories=Settings;DesktopSettings;\nStartupNotify=true\n'
+            f'X-Atelier-Action={action}\n')
+
+
+def owned_shortcut(path, action):
+    if not path.is_file() or path.is_symlink():
+        return False
+    data = GLib.KeyFile.new()
+    try:
+        data.load_from_file(str(path), GLib.KeyFileFlags.NONE)
+        command = data.get_string('Desktop Entry', 'Exec')
+        _, args = GLib.shell_parse_argv(command)
+        return tuple(arg.replace('%%', '%') for arg in args) == launch_target(action)
+    except GLib.Error:
+        return False
+
+
+def shortcut_status(path, action):
+    if not path.exists() and not path.is_symlink():
+        return 'Absent'
+    if not owned_shortcut(path, action):
+        return 'Nom déjà utilisé'
+    file = Gio.File.new_for_path(str(path))
+    try:
+        info = file.query_info('access::can-execute,metadata::trusted', Gio.FileQueryInfoFlags.NONE, None)
+        if info.get_attribute_boolean('access::can-execute') and info.get_attribute_as_string('metadata::trusted') == 'true':
+            return 'Prêt'
+    except GLib.Error:
+        pass
+    return 'À autoriser'
+
+
+def ensure_shortcut(action, *, path=None, name=None, trust=True):
+    path = path or special_directory('desktop') / SHORTCUTS[action][0]
+    if (path.exists() or path.is_symlink()) and not owned_shortcut(path, action):
+        raise ValueError(f'Le fichier {path.name} appartient à un autre raccourci.')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or name:
+        core.atomic_text(path, launcher_text(action, name))
+    path.chmod(stat.S_IMODE(path.stat().st_mode) | stat.S_IXUSR)
+    if trust:
+        file = Gio.File.new_for_path(str(path))
+        try:
+            file.set_attribute_string('metadata::trusted', 'true', Gio.FileQueryInfoFlags.NONE, None)
+        except GLib.Error:
+            pass
+    return path
+
+
+def extra_shortcuts():
+    desktop = special_directory('desktop')
+    extra = []
+    for path in sorted(desktop.glob('atelier-action-*.desktop')):
+        app = Gio.DesktopAppInfo.new_from_filename(str(path))
+        if app:
+            action = app.get_string('X-Atelier-Action')
+            if action in SHORTCUTS and owned_shortcut(path, action):
+                extra.append((path, action, app.get_name()))
+    return extra
+
+
+def new_shortcut(action, name):
+    name = ' '.join(name.split())
+    if not name:
+        raise ValueError('Saisis un nom pour le raccourci.')
+    suffix = re.sub(r'[^a-z0-9]+', '-', name.casefold()).strip('-')[:45] or 'perso'
+    desktop = special_directory('desktop')
+    stem = f'atelier-action-{suffix}'
+    path = desktop / f'{stem}.desktop'
+    if path.exists() or path.is_symlink():
+        raise ValueError('Un raccourci porte déjà ce nom. Choisis un autre nom.')
+    return ensure_shortcut(action, path=path, name=name)
+
+
+def trash_shortcut(path, action):
+    if path.parent != special_directory('desktop') or not owned_shortcut(path, action):
+        raise ValueError('Ce raccourci n’est pas géré par l’Atelier.')
+    try:
+        Gio.File.new_for_path(str(path)).trash(None)
+    except GLib.Error:
+        backup = core.DATA / 'raccourcis-retirés'
+        backup.mkdir(parents=True, exist_ok=True)
+        import uuid
+        path.rename(backup / f'{uuid.uuid4().hex}-{path.name}')
+
+
+def settings_if_available(schema):
+    source = Gio.SettingsSchemaSource.get_default()
+    return Gio.Settings.new(schema) if source and source.lookup(schema, True) else None
+
+
+def installed_extensions():
+    result = core.run('gnome-extensions', 'list', check=False)
+    return set(result.stdout.splitlines()) if result.returncode == 0 else set()
+
+
+def append_import(target, filename, enabled):
+    line = f'@import url("{filename}");'
+    previous = target.read_text() if target.is_file() else ''
+    remaining = ''.join(row for row in previous.splitlines(keepends=True) if row.strip() != line)
+    if enabled and line in previous.splitlines():
+        return
+    if enabled:
+        match = re.match(r'^\s*@charset\s+[^;]+;', remaining)
+        start = match.end() if match else 0
+        remaining = remaining[:start] + ('\n' if start else '') + line + '\n' + remaining[start:]
+    if remaining != previous:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        core.atomic_text(target, remaining)
+
+
+def apply_glass(enabled, extensions):
+    for version in ('3.0', '4.0'):
+        path = core.HOME / f'.config/gtk-{version}'
+        append_import(path / 'gtk.css', 'verre-fume.css', enabled and (path / 'verre-fume.css').is_file())
+    if core.THEME in extensions:
+        core.set_extension(core.THEME, enabled)
+
+
+def firefox_profiles():
+    home = core.HOME
+    bases = (home / '.mozilla/firefox', home / 'snap/firefox/common/.mozilla/firefox',
+             home / '.var/app/org.mozilla.firefox/.mozilla/firefox')
+    profiles = set()
+    for base in bases:
+        listing = base / 'profiles.ini'
+        parser = configparser.ConfigParser(interpolation=None)
+        candidates = set()
+        try:
+            parser.read(listing)
+            for section in parser.sections():
+                if section.startswith('Profile'):
+                    profile = Path(parser.get(section, 'Path', fallback=''))
+                    root = profile if profile.is_absolute() else base / profile
+                    if profile != Path('.') and root.is_dir() and root.resolve().is_relative_to(home):
+                        candidates.add(root)
+        except (OSError, configparser.Error):
+            pass
+        for profile in base.glob('*.default*'):
+            if profile.is_dir() and (profile / 'prefs.js').is_file() and profile.resolve().is_relative_to(home):
+                candidates.add(profile)
+        if candidates:
+            def used(profile):
+                stamps = []
+                for filename in ('prefs.js', 'times.json', '.parentlock', 'parent.lock'):
+                    try:
+                        stamps.append((profile / filename).lstat().st_mtime)
+                    except OSError:
+                        pass
+                return max(stamps) if stamps else profile.stat().st_mtime
+            profiles.add(max(candidates, key=used))
+        for profile in base.glob('*/chrome/verre-fume-interface.css'):
+            root = profile.parent.parent
+            if root.resolve().is_relative_to(home):
+                profiles.add(root)
+    return sorted(profiles)
+
+
+def install_firefox_prefs(profile, enabled):
+    path = profile / 'user.js'
+    old = path.read_text() if path.is_file() else ''
+    start, end = '// Atelier du bureau', '// Fin Atelier du bureau'
+    block = re.compile(r'^' + re.escape(start) + r'\n.*?^' + re.escape(end) + r'\n?', re.M | re.S)
+    remainder = block.sub('', old)
+    target = remainder
+    if enabled:
+        values = ''.join(f'user_pref("{key}", true);\n' for key in FX_PREFS)
+        target = remainder.rstrip() + f'\n\n{start}\n{values}{end}\n'
+    if target != old:
+        core.atomic_text(path, target)
+
+
+def apply_firefox(enabled, *, require_profiles=False):
+    profiles = firefox_profiles()
+    if not profiles and require_profiles:
+        raise ValueError('Ouvre Firefox une première fois pour créer son profil.')
+    for profile in profiles:
+        chrome = profile / 'chrome'
+        for target, asset in (('userChrome.css', 'verre-fume-interface.css'),
+                              ('userContent.css', 'verre-fume-accueil.css')):
+            template = core.DATA / 'ressources/firefox' / asset
+            if enabled and template.is_file() and not (chrome / asset).exists():
+                chrome.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(template, chrome / asset)
+            append_import(chrome / target, asset, enabled and (chrome / asset).is_file())
+        install_firefox_prefs(profile, enabled)
+    return len(profiles)
+
+
+def firefox_image_source(profile=None):
+    preferred = core.DATA / 'image-accueil-firefox.png'
+    if preferred.is_file():
+        return preferred
+    profiles = [profile] if profile else firefox_profiles()
+    for current in profiles:
+        for name in ('firefox-accueil.png', 'firefox-accueil.png.masquee'):
+            path = current / 'chrome' / name
+            if path.is_file():
+                return path
+    return None
+
+
+def firefox_theme_active():
+    return any(css.is_file() and 'verre-fume-interface.css' in css.read_text()
+               for css in (profile / 'chrome/userChrome.css' for profile in firefox_profiles()))
+
+
+def firefox_image_active():
+    files = (profile / 'chrome/verre-fume-image.css' for profile in firefox_profiles())
+    return any(path.is_file() and path.stat().st_size for path in files)
+
+
+def set_firefox_image_visible(show, *, remember=True):
+    profiles = firefox_profiles()
+    fallback = firefox_image_source()
+    if show and (not profiles or fallback is None):
+        raise ValueError('Choisis une image d’accueil Firefox et ouvre Firefox une première fois.')
+    for profile in profiles:
+        css = profile / 'chrome/verre-fume-image.css'
+        if show:
+            image = firefox_image_source(profile) or fallback
+            data = base64.b64encode(image.read_bytes()).decode('ascii')
+            css.parent.mkdir(parents=True, exist_ok=True)
+            welcome = css.with_name('verre-fume-accueil.css')
+            if welcome.is_file():
+                append_import(welcome, 'verre-fume-image.css', True)
+            core.atomic_text(css, '@-moz-document url-prefix("about:newtab"), url-prefix("about:home") {\n'
+                             f':root body {{ background-image: url("data:image/png;base64,{data}") !important; }}\n}}\n')
+        elif css.exists() and css.stat().st_size:
+            core.atomic_text(css, '')
+    if remember:
+        core.DATA.mkdir(parents=True, exist_ok=True)
+        core.atomic_text(core.DATA / 'image-firefox-active', 'oui\n' if show else 'non\n')
+    return show
+
+
+def firefox_image(toggle=True):
+    return set_firefox_image_visible(toggle and not firefox_image_active(), remember=toggle)
+
+
+def copy_image(source, destination, *, image_type='png', width=3840, height=2160):
+    import gi
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import GdkPixbuf
+    image = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(source), width, height, True)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    import tempfile
+    with tempfile.NamedTemporaryFile(dir=destination.parent) as output:
+        image.savev(output.name, image_type, [], [])
+        shutil.copyfile(output.name, destination)
+
+
+def set_custom_image(target, source):
+    if target == 'firefox':
+        copy_image(source, core.DATA / 'image-accueil-firefox.png')
+        apply_firefox(True, require_profiles=True)
+        set_firefox_image_visible(True)
+        return 'Image d’accueil enregistrée. Relance Firefox pour l’afficher.'
+    if target == 'lock':
+        core.require_extension(LOCK)
+        image = core.EXTENSIONS / LOCK / 'yoru.jpg'
+        copy_image(source, image, image_type='jpeg')
+        core.set_extension(LOCK, False)
+        core.set_extension(LOCK, True)
+        return 'Image du verrouillage enregistrée.'
+    if target == 'kitty':
+        image = core.HOME / '.config/kitty/atelier-fond.png'
+        copy_image(source, image)
+        core.apply_kitty({'background_image': str(image), 'background_image_layout': 'cscaled'})
+        return 'Image de Kitty enregistrée.'
+    raise ValueError('Destination d’image inconnue.')
+
+
+def kitty_available():
+    return (core.HOME / '.local/opt/kitty/bin/kitty').is_file() or shutil.which('kitty') is not None
+
+
+def file_extras():
+    return (special_directory('templates') / 'Fichier texte.txt',
+            core.HOME / '.local/share/nautilus/scripts/Copier le chemin')
+
+
+def apply_file_extras(template, clipboard):
+    text, script = file_extras()
+    for enabled, path, body in (
+        (template, text, ''), (clipboard, script, '#!/bin/sh\n'
+         'paths=${NAUTILUS_SCRIPT_SELECTED_FILE_PATHS-}\n[ -n "$paths" ] || exit 0\n'
+         'if command -v wl-copy >/dev/null 2>&1; then\n'
+         '    printf "%s" "$paths" | wl-copy\n'
+         'else\n    printf "%s" "$paths" | xclip -in -selection clipboard\nfi\n'),
+    ):
+        parked = core.DATA / 'réglages-fichiers' / path.name
+        if enabled and not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if parked.is_file():
+                parked.rename(path)
+            else:
+                core.atomic_text(path, body)
+            if path == script:
+                path.chmod(0o755)
+        elif not enabled and path.is_file():
+            if path == text and path.stat().st_size:
+                raise ValueError('Le modèle texte contient du contenu personnel. Déplace-le depuis Fichiers pour le désactiver.')
+            parked.parent.mkdir(parents=True, exist_ok=True)
+            if parked.exists():
+                raise ValueError(f'Une sauvegarde de {path.name} existe déjà.')
+            path.rename(parked)
+
+
+def apply_options(values, *, strict=False):
+    extensions = installed_extensions()
+    interface = Gio.Settings.new('org.gnome.desktop.interface')
+    for key in PANEL:
+        if key in values:
+            core.checked(interface.set_boolean(key, values[key]), PANEL[key])
+    dock = settings_if_available(core.SCHEMA_DOCK)
+    if dock:
+        if 'dock_position' in values:
+            core.checked(dock.set_string('dock-position', values['dock_position']), 'la position du dock')
+        if 'dock_click' in values:
+            action = 'minimize' if values['dock_click'] else 'focus-or-appspread'
+            core.checked(dock.set_string('click-action', action), 'le clic du dock')
+        if 'dock_network' in values:
+            core.checked(dock.set_boolean('show-mounts-network', values['dock_network']), 'les disques réseau')
+    if 'glass' in values:
+        apply_glass(values['glass'], extensions)
+    if 'firefox' in values:
+        apply_firefox(values['firefox'], require_profiles=strict and values['firefox'])
+    for name, (extension, _) in SHELL_FEATURES.items():
+        if name in values and extension in extensions:
+            if name == 'lock' and values[name] and not (core.EXTENSIONS / LOCK / 'yoru.jpg').is_file():
+                if strict:
+                    raise ValueError('Choisis d’abord une image de verrouillage.')
+                continue
+            core.set_extension(extension, values[name])
+    if 'hover_scale' in values and core.FLOURISH in extensions:
+        settings = core.settings_for(core.FLOURISH, FLOURISH_SCHEMA)
+        core.checked(settings.set_string('motion-profile', 'custom'), 'le profil du survol')
+        core.checked(settings.set_boolean('custom-hover-enabled', True), 'le survol du dock')
+        core.checked(settings.set_double('custom-hover-scale', values['hover_scale'] / 100), 'le zoom au survol')
+
+
+def prepare_extensions():
+    resources, destination = core.DATA / 'ressources', core.EXTENSIONS
+    import json
+    version = subprocess.run(['gnome-shell', '--version'], check=True, capture_output=True, text=True).stdout
+    match = re.search(r'GNOME Shell\s+(\d+)', version)
+    major = match[1] if match else ''
+    installed = []
+    destination.mkdir(parents=True, exist_ok=True)
+    for folder in sorted((resources / 'extensions').iterdir()):
+        info = json.loads((folder / 'metadata.json').read_text())
+        if major not in [value.split('.')[0] for value in info.get('shell-version', [])]:
+            continue
+        target = destination / folder.name
+        if target.exists() or target.is_symlink():
+            continue
+        with tempfile.TemporaryDirectory(dir=destination, prefix='.atelier-extension-') as scratch:
+            staging = Path(scratch) / folder.name
+            shutil.copytree(folder, staging)
+            schemas = staging / 'schemas'
+            if schemas.is_dir() and list(schemas.glob('*.gschema.xml')):
+                subprocess.run(['glib-compile-schemas', str(schemas)], check=True)
+            renderer = staging / 'renderer/renderer.js'
+            if renderer.is_file():
+                renderer.chmod(renderer.stat().st_mode | stat.S_IXUSR)
+            staging.rename(target)
+        installed.append(info['name'])
+    return installed
+
+
+
+def import_cursor_theme(source):
+    source = source.resolve(strict=True)
+    cursors = source / 'cursors'
+    if not cursors.is_dir() or not (source / 'index.theme').is_file():
+        raise ValueError('Choisis le dossier d’un thème de curseur Linux avec index.theme et cursors.')
+    name = source.name
+    if not name or name == 'default' or any(ord(char) < 32 or char in '[]' for char in name):
+        raise ValueError('Ce nom de thème est réservé ou incompatible.')
+    for item in source.rglob('*'):
+        if item.is_symlink() and (Path(item.readlink()).is_absolute() or not item.resolve().is_relative_to(source)):
+            raise ValueError('Le dossier contient un lien vers un fichier extérieur au thème.')
+    target = core.HOME / '.local/share/icons' / name
+    if target.exists() or target.is_symlink():
+        raise ValueError('Ce thème de curseur existe déjà dans ton compte.')
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix='.atelier-curseur-') as scratch:
+        working = Path(scratch) / name
+        shutil.copytree(source, working, symlinks=True)
+        working.rename(target)
+    return name

@@ -1,0 +1,132 @@
+#panel.madoka-panel {
+    background-color: rgba(20, 20, 20, 0.58);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.24);
+    height: 32px;
+}
+#panel.madoka-panel .panel-button { color: #f5f5f5; font-weight: 600; }
+#panel.madoka-panel .panel-button:hover,
+#panel.madoka-panel .panel-button:checked {
+    background-color: rgba(255, 255, 255, 0.15);
+    color: #ffffff;
+}
+.madoka-shell .popup-menu-content,
+.madoka-shell .quick-settings,
+.madoka-shell .message-list .message,
+.madoka-shell .search-section-content {
+    background-color: rgba(24, 24, 24, 0.64);
+    color: #f5f5f5;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 16px;
+}
+.madoka-shell .popup-menu-item:hover,
+.madoka-shell .popup-menu-item:focus,
+.madoka-shell .quick-toggle,
+.madoka-shell .quick-menu-toggle {
+    background-color: rgba(255, 255, 255, 0.12);
+    color: #f7f7f7;
+}
+.madoka-shell .quick-toggle:checked,
+.madoka-shell .quick-menu-toggle:checked,
+.madoka-shell .calendar-today {
+    background-color: #e2e2e2;
+    color: #202020;
+}
+
+/* Surfaces translucides */
+.madoka-shell .notification-banner,
+.madoka-shell .osd-window,
+.madoka-shell .switcher-list,
+.madoka-shell .modal-dialog,
+.madoka-shell .screenshot-ui-panel {
+    background-color: rgba(24, 24, 24, 0.70);
+    color: #f5f5f5;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 16px;
+}
+.madoka-shell .switcher-list .item-box:selected {
+    background-color: rgba(255, 255, 255, 0.19);
+}
+
+/* Icônes du dock */
+#dashtodockContainer #dash .dash-item-container .overview-tile,
+#dashtodockContainer #dash .dash-item-container .overview-tile .overview-icon,
+#dashtodockContainer #dash .dash-item-container .overview-tile:hover .overview-icon,
+#dashtodockContainer #dash .dash-item-container .overview-tile.focused .overview-icon,
+#dashtodockContainer #dash .dash-item-container .app-well-app.running .overview-icon,
+#dashtodockContainer #dash .dash-item-container .show-apps:hover .overview-icon {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+}
+
+/* Animations Mode animé */
+#panel.madoka-panel .panel-button,
+.madoka-shell .popup-menu-item,
+.madoka-shell .quick-toggle,
+.madoka-shell .quick-menu-toggle,
+.madoka-shell .switcher-list .item-box {
+    transition-duration: 150ms;
+}
+
+/* Accents gris argenté du menu rapide */
+.madoka-shell .quick-settings .slider {
+    -barlevel-active-background-color: #d7d7d7;
+    -barlevel-overdrive-color: #a9a9a9;
+}
+.madoka-shell .quick-settings .quick-toggle:checked,
+.madoka-shell .quick-settings .quick-toggle-arrow:checked {
+    background-color: #d7d7d7;
+    color: #242424;
+    border-color: #a0a0a0;
+}
+.madoka-shell .quick-settings .quick-toggle:checked:hover,
+.madoka-shell .quick-settings .quick-toggle-arrow:checked:hover {
+    background-color: #ededed;
+    color: #242424;
+}
+.madoka-shell .quick-settings .quick-toggle:checked:focus,
+.madoka-shell .quick-settings .quick-toggle-arrow:checked:focus {
+    box-shadow: inset 0 0 0 2px #787878 !important;
+}
+
+/* Grille d’applications GNOME */
+.madoka-shell #overviewGroup {
+    background-color: #1b1b1b;
+    background-gradient-start: #363636;
+    background-gradient-end: #171717;
+    background-gradient-direction: vertical;
+}
+.madoka-shell #overviewGroup .search-entry {
+    background-color: rgba(255,255,255,0.10);
+    color: #f5f5f5;
+    border: 1px solid rgba(255,255,255,0.24);
+    border-radius: 22px;
+    box-shadow: none;
+}
+.madoka-shell #overviewGroup .search-entry:focus {
+    border-color: #d7d7d7;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,0.35) !important;
+}
+.madoka-shell #overviewGroup .apps-scroll-view .overview-tile {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 18px;
+    transition-duration: 150ms;
+}
+.madoka-shell #overviewGroup .apps-scroll-view .overview-tile:hover,
+.madoka-shell #overviewGroup .apps-scroll-view .overview-tile:focus,
+.madoka-shell #overviewGroup .apps-scroll-view .overview-tile:checked {
+    background-color: rgba(255,255,255,0.12);
+    border-color: rgba(255,255,255,0.23);
+    box-shadow: none !important;
+}
+.madoka-shell #overviewGroup .app-folder {
+    background-color: rgba(255,255,255,0.10);
+    border: 1px solid rgba(255,255,255,0.17);
+    border-radius: 18px;
+}
+.madoka-shell #overviewGroup .app-folder-dialog {
+    background-color: rgba(30,30,30,0.92);
+    border: 1px solid rgba(255,255,255,0.23);
+    border-radius: 22px;
+}

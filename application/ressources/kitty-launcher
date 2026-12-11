@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ -x "$HOME/.local/opt/kitty/bin/kitty" ]; then
+    kitty_program="$HOME/.local/opt/kitty/bin/kitty"
+else
+    kitty_program=$(command -v kitty)
+fi
+exec "$kitty_program" --config "$HOME/.config/kitty/kitty.conf" "$@"
