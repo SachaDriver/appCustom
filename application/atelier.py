@@ -4,6 +4,7 @@ import configparser
 from contextlib import contextmanager
 import fcntl
 import json
+import os
 import re
 import shutil
 import stat
@@ -228,7 +229,15 @@ def unpack_scene(source, destination):
             parts = PurePosixPath(member.filename)
             if parts.is_absolute() or '..' in parts.parts or stat.S_ISLNK(member.external_attr >> 16):
                 raise ValueError('L’archive contient un chemin ou un lien incompatible.')
-        archive.extractall(destination)
+        # Some Workshop ZIP exporters omit the trailing slash on directory entries.
+        parents = {parent for member in members for parent in PurePosixPath(member.filename).parents}
+        for member in members:
+            relative = PurePosixPath(member.filename)
+            if member.is_dir() or (member.file_size == 0 and
+                                   (relative in parents or stat.S_ISDIR(member.external_attr >> 16))):
+                (destination / relative).mkdir(parents=True, exist_ok=True)
+            else:
+                archive.extract(member, destination)
     projects = sorted(destination.rglob('project.json'))
     if len(projects) != 1:
         raise ValueError('L’archive doit contenir un projet Wallpaper Engine identifiable.')
@@ -513,6 +522,10 @@ def start_engine(item, prefs):
         raise RuntimeError('Le moteur Linux Wallpaper Engine est introuvable.')
     require_extension(ENGINE)
     args = [str(program), '--silent', '--fps', '30']
+    bocchi = (project.get('workshopid') == '3046496278'
+              and (folder / 'atelier-click.js').is_file())
+    if bocchi:
+        args += ['--web-frames', 'shm', '--no-fullscreen-pause']
     assets = prefs.get('engine_assets')
     if assets and not Path(assets).is_dir():
         raise ValueError('Le dossier assets enregistré est introuvable.')
@@ -538,6 +551,11 @@ def start_engine(item, prefs):
         if not active:
             break
         if 'First frame drawn' in diagnostic:
+            if bocchi and os.environ.get('XDG_SESSION_TYPE') == 'x11' and shutil.which('xwininfo'):
+                run('systemctl', '--user', 'stop', 'atelier-bocchi-clicks.service', check=False)
+                run('systemd-run', '--user', '--collect', '--unit', 'atelier-bocchi-clicks.service',
+                    '--property=BindsTo=' + ENGINE_UNIT, '--property=After=' + ENGINE_UNIT, '--',
+                    sys.executable, str(Path(__file__).with_name('bocchi-clicks.py')), str(folder))
             return
     stop_engine()
     message = '\n'.join(diagnostic.strip().splitlines()[-7:])

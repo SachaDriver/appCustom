@@ -58,3 +58,12 @@ Dans le dossier du dépôt, exécute `git pull` puis `./install.sh`. L’install
 ```
 
 Les tests d’installation utilisent un dossier personnel temporaire. Voir [LICENCES.md](LICENCES.md) pour les extensions et leurs projets d’origine.
+
+## Fonds d’exemple
+
+Dans **Fonds d’écran → Importer un projet complet**, choisis l’un de ces dossiers.
+
+- [Bocchi Terminal](exemples/Bocchi-Terminal) reprend le [projet Workshop de bemuse](https://steamcommunity.com/sharedfiles/filedetails/?id=3046496278). Clique sur les dossiers à gauche puis sur un fichier WebM pour changer l’animation. Sous GNOME/X11 avec Desktop Icons, Atelier utilise un relais de clics pour ce fond si `xwininfo` est disponible (paquet Ubuntu `x11-utils`).
+- [Reze Manga Scroll](exemples/Reze-Manga-Scroll) est une adaptation Web de la [scène Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=2423807815). Les bandes défilent sans les ressources de la version Windows de Wallpaper Engine. Les particules et déformations de la scène originale ne sont pas incluses.
+
+Ces deux exemples utilisent la prise en charge Web du moteur Linux. Les images et autres ressources issues des fonds restent attribuées à leurs auteurs et ne relèvent pas de la licence MIT du code de l’Atelier.

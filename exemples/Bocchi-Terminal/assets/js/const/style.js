@@ -1,0 +1,5 @@
+const DIR_CONTAINER_WIDTH = 360
+const MAIN_COLOR = '#10f871'
+const BORDER = `1px solid ${MAIN_COLOR}33`
+const FONT_SIZE_RATIO = 0.016
+const FONT_SIZE_RATIO_2 = 0.011
