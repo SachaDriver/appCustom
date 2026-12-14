@@ -169,8 +169,20 @@ def wallpaper_preview(item):
     if item['kind'] in ('image', 'yoru'):
         return path if path.is_file() else None
     if item['kind'] == 'engine':
-        return next((path / name for name in ('preview.jpg', 'preview.png', 'preview.jpeg', 'preview.webp')
-                     if (path / name).is_file()), None)
+        try:
+            project = json.loads((path / 'project.json').read_text())
+            declared = project.get('preview') if isinstance(project, dict) else None
+        except (OSError, ValueError):
+            declared = None
+        names = ('preview.jpg', 'preview.png', 'preview.jpeg', 'preview.webp', 'preview.gif')
+        if isinstance(declared, str):
+            names = (declared, *names)
+        for name in names:
+            candidate = path / name
+            if (candidate.suffix.lower() in IMAGE_SUFFIXES | {'.gif'}
+                    and candidate.resolve().is_relative_to(path.resolve())
+                    and candidate.is_file()):
+                return candidate
     return None
 
 
@@ -313,16 +325,15 @@ def still_wallpaper(item, prefs):
     for still in prefs.get('library', []):
         if still.get('still_of') == item['id'] and asset_path(still).is_file():
             return still
-    if item['kind'] != 'video':
-        preview = wallpaper_preview(item)
-        if preview is None:
-            raise ValueError('Ce projet n’a pas d’aperçu fixe. Choisis une image ou une vidéo pour le mode sérieux.')
-        return import_wallpaper(preview, still_of=item)
+    source = asset_path(item) if item['kind'] == 'video' else wallpaper_preview(item)
+    if source is None:
+        raise ValueError('Ce projet n’a pas d’aperçu fixe. Choisis une image ou une vidéo pour le mode sérieux.')
+    if item['kind'] != 'video' and source.suffix.lower() != '.gif':
+        return import_wallpaper(source, still_of=item)
     with tempfile.TemporaryDirectory(prefix='atelier-image-fixe-') as scratch:
         frame = Path(scratch) / 'image.jpg'
-        source = str(asset_path(item))
-        for timestamp in ('0.5', '0'):
-            run('ffmpeg', '-v', 'error', '-nostdin', '-y', '-ss', timestamp, '-i', source,
+        for timestamp in ('0.5', '0') if item['kind'] == 'video' else ('0',):
+            run('ffmpeg', '-v', 'error', '-nostdin', '-y', '-ss', timestamp, '-i', str(source),
                 '-map', '0:v:0', '-frames:v', '1', '-q:v', '2', str(frame), timeout=20)
             if frame.is_file() and frame.stat().st_size:
                 return import_wallpaper(frame, still_of=item)

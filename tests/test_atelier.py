@@ -133,6 +133,24 @@ class AtelierTests(unittest.TestCase):
         self.assertTrue(self.image.exists())
         self.assertNotIn(key, core.load()['favorites'])
 
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'FFmpeg indisponible')
+    def test_project_gif_preview_becomes_still(self):
+        import base64
+
+        project = self.root / 'gif-preview'
+        project.mkdir()
+        (project / 'index.html').write_text('<html></html>')
+        (project / 'project.json').write_text(
+            '{"title":"Aperçu GIF","type":"web","file":"index.html","preview":"cover.gif"}')
+        cover = project / 'cover.gif'
+        cover.write_bytes(base64.b64decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'))
+        item = core.import_wallpaper(project)
+        self.assertEqual(core.wallpaper_preview(item).name, 'cover.gif')
+        still = core.still_wallpaper(item, core.load())
+        self.assertEqual(still['kind'], 'image')
+        self.assertEqual(still['still_of'], item['id'])
+        self.assertTrue(core.asset_path(still).is_file())
+
     def test_project(self):
         path = self.root / 'projet.zip'
         with zipfile.ZipFile(path, 'w') as archive:

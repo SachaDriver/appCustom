@@ -728,21 +728,22 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         preview = core.wallpaper_preview(item)
         if not can_freeze:
             self.preview_caption.set_text(f'{detail} · sans aperçu fixe pour le mode sérieux.')
-        if preview:
+        if preview and preview.suffix.lower() != '.gif':
             self.preview.set_filename(str(preview))
-        elif kind == 'video' and path.is_file():
+        elif preview or kind == 'video':
+            thumbnail_path = preview or path
             thumbnail = self.thumbnails.get(item['id'])
             if thumbnail:
                 self.preview.set_paintable(thumbnail)
             else:
-                self.video_thumbnail(path, item['id'])
+                self.video_thumbnail(thumbnail_path, item['id'])
 
     def video_thumbnail(self, path, identifier):
         def work():
             try:
                 result = subprocess.run(
                     ['ffmpeg', '-v', 'error', '-i', str(path), '-frames:v', '1',
-                     '-vf', 'scale=640:-2', '-f', 'image2pipe', '-c:v', 'mjpeg', '-'],
+                     '-vf', 'scale=640:-2', '-f', 'image2pipe', '-c:v', 'png', '-'],
                     capture_output=True, timeout=8, check=True)
             except (OSError, subprocess.SubprocessError):
                 return
@@ -760,7 +761,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
                         pass
                 return GLib.SOURCE_REMOVE
 
-            GLib.idle_add(show)
+            GLib.idle_add(show, priority=GLib.PRIORITY_DEFAULT)
 
         threading.Thread(target=work, daemon=True).start()
 
