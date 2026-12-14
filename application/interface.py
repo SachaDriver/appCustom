@@ -45,6 +45,23 @@ COLOR_LABELS = {
 }
 FILTERS = {'all': 'Tous les types', **core.KINDS}
 FLOURISH_SCHEMA = 'org.gnome.shell.extensions.flourish'
+NAV_ICONS = {
+    'modes': 'go-home-symbolic', 'wallpaper': 'preferences-desktop-wallpaper-symbolic',
+    'online': 'web-browser-symbolic', 'colors': 'applications-graphics-symbolic',
+    'firefox': 'web-browser-symbolic', 'animations': 'preferences-system-performance-symbolic',
+    'cursor': 'input-mouse-symbolic', 'terminal': 'utilities-terminal-symbolic',
+    'desktop': 'preferences-desktop-display-symbolic',
+    'shortcuts': 'preferences-desktop-keyboard-shortcuts-symbolic',
+    'backups': 'document-save-symbolic', 'health': 'dialog-information-symbolic',
+}
+NAV_HINTS = {
+    'modes': 'mode animé sérieux accueil', 'wallpaper': 'fond image vidéo animé fixe import',
+    'online': 'internet image recherche wallhaven', 'colors': 'couleur apparence palette dock',
+    'firefox': 'navigateur thème fond accueil', 'animations': 'effets fenêtres mouvement',
+    'cursor': 'pointeur curseur pack taille', 'terminal': 'kitty onglets texte',
+    'desktop': 'bureau barre dock fichiers verre', 'shortcuts': 'lanceur raccourci bureau',
+    'backups': 'sauvegarde restaurer profil', 'health': 'diagnostic vérifier erreur',
+}
 
 
 def cursor_role_sources(theme):
@@ -114,8 +131,8 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         css = Gtk.CssProvider()
         css.load_from_data(b'''
             window.atelier, window.atelier > .atelier-surface {
-                background: #171b26;
-                color: #eeeef4;
+                background: #151820;
+                color: #edf0f7;
                 opacity: 1;
             }
             .atelier .credit {
@@ -127,22 +144,30 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
                 font-size: 11px;
                 font-weight: bold;
             }
-            .atelier headerbar { background: #22242d; color: #eeeef4; }
-            .atelier .page { padding: 22px 24px; }
-            .atelier stacksidebar, .atelier stacksidebar list { background: #20222a; }
-            .atelier stacksidebar row:selected { background: #354940; color: #ddffed; }
-            .atelier button.suggested-action { background: #a4e2c6; color: #16271e; }
+            .atelier headerbar { background: #1d202a; color: #edf0f7; border-bottom: 1px solid #303541; }
+            .atelier .page { padding: 28px 30px; }
+            .atelier .navigation { background: #191c24; padding: 14px 10px; }
+            .atelier .nav-heading { padding: 3px 8px; font-size: 11px; font-weight: bold; letter-spacing: 1px; }
+            .atelier .nav-row { min-height: 42px; margin: 2px 0; padding: 3px 8px; border-radius: 9px; }
+            .atelier .nav-row:hover { background: alpha(currentColor, .07); }
+            .atelier .nav-row:selected { background: #293a37; color: #d7f6e8; }
+            .atelier .nav-icon { color: #a8b2c2; }
+            .atelier .nav-row:selected .nav-icon { color: #a4e2c6; }
+            .atelier .nav-search { margin: 4px 2px 10px; }
+            .atelier button.suggested-action { background: #a4e2c6; color: #16271e; font-weight: bold; }
             .atelier button.suggested-action:hover { background: #bbf1d8; }
             .atelier button.suggested-action:disabled { background: #414740; color: #b0bbb5; }
             .atelier .mode-icon { color: #a4e2c6; }
             .atelier .heading { font-size: 27px; font-weight: bold; }
             .atelier .app-title { font-weight: bold; }
-            .atelier .card { padding: 14px; border-radius: 12px; background: alpha(currentColor, .06); }
+            .atelier .card { padding: 16px; border: 1px solid #303541; border-radius: 14px; background: #1d212b; }
             .atelier .section { font-size: 17px; font-weight: bold; }
-            .atelier .mode { border: 1px solid alpha(currentColor,.15); padding: 18px; }
-            .atelier .current { border-color: #87dac6; background: alpha(#87dac6,.10); }
+            .atelier .mode { border: 1px solid #343b48; padding: 20px; }
+            .atelier .current { border-color: #87dac6; background: #202d2c; }
             .atelier .badge { color: #97e6d3; font-weight: bold; }
-            .atelier button { border-radius: 9px; }
+            .atelier button { border-radius: 9px; min-height: 36px; }
+            .atelier entry, .atelier searchentry, .atelier dropdown { min-height: 38px; }
+            .atelier .mode-badge { border: 1px solid #426258; border-radius: 999px; background: #25352f; color: #c9f3df; padding: 0 12px; }
             .atelier stackswitcher button { padding: 6px; }
             .atelier stacksidebar row { border-radius: 9px; margin: 3px 6px; }
             .atelier .preview { border-radius: 10px; background: #101015; }
@@ -152,6 +177,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             .atelier .drop-note { padding: 5px 10px; border: 1px dashed alpha(currentColor, .42); border-radius: 6px; }
             .atelier .library row { padding: 9px 10px; border-radius: 6px; }
             .atelier .status { padding: 9px 15px; }
+            .atelier .status-bar { background: #1a1d26; }
 
 
         ''')
@@ -163,9 +189,23 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.content = Gtk.Box()
         self.content.set_vexpand(True)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True, vexpand=True)
-        sidebar = Gtk.StackSidebar(stack=self.stack, width_request=158)
-        side_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_width=158)
-        side_scroll.set_child(sidebar)
+        navigation = column(6)
+        navigation.add_css_class('navigation')
+        navigation.append(label('RUBRIQUES', 'nav-heading'))
+        self.nav_search = Gtk.SearchEntry(placeholder_text='Rechercher…',
+                                          tooltip_text='Aller à une rubrique · Ctrl+K')
+        self.nav_search.add_css_class('nav-search')
+        self.nav_search.connect('search-changed', self.filter_navigation)
+        navigation.append(self.nav_search)
+        self.nav_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.nav_list.set_placeholder(label('Aucune rubrique trouvée.', 'dim-label', wrap=True))
+        self.nav_list.connect('row-selected', self.navigate_to_row)
+        self.nav_rows = {}
+        nav_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
+        nav_scroll.set_child(self.nav_list)
+        navigation.append(nav_scroll)
+        side_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_width=210)
+        side_scroll.set_child(navigation)
         self.content.append(side_scroll)
         nav = Gtk.ToggleButton(icon_name='sidebar-show-symbolic', active=True,
                                tooltip_text='Afficher ou masquer la navigation')
@@ -181,6 +221,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.status.add_css_class('status')
         self.status.set_selectable(True)
         footer = Gtk.Box(spacing=8)
+        footer.add_css_class('status-bar')
         self.status.set_hexpand(True)
         footer.append(self.status)
         self.details = button('Détails', self.show_details)
@@ -195,6 +236,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.spinner = Gtk.Spinner()
         titlebar.pack_end(self.spinner)
         self.mode_badge = button('', lambda _: self.stack.set_visible_child_name('modes'))
+        self.mode_badge.add_css_class('mode-badge')
         self.mode_badge.set_tooltip_text('Voir le mode actif et changer de bureau')
         titlebar.pack_start(self.mode_badge)
         self.modes_page()
@@ -209,6 +251,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.backup_page()
         self.health_page()
         self.stack.connect('notify::visible-child-name', self.on_page)
+        self.populate_navigation()
         keys = Gtk.EventControllerKey()
         keys.connect('key-pressed', self.key_pressed)
         self.add_controller(keys)
@@ -216,6 +259,42 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.watch.connect('changed', self.changed_files)
         self.pending = 0
         self.connect('close-request', self.stop_watch)
+
+    def populate_navigation(self):
+        pages = self.stack.get_pages()
+        for index in range(pages.get_n_items()):
+            page = pages.get_item(index)
+            key, title = page.get_name(), page.get_title()
+            row = Gtk.ListBoxRow()
+            row.add_css_class('nav-row')
+            row.page_key = key
+            row.search_text = f'{title} {key} {NAV_HINTS.get(key, "")}'.casefold()
+            content = Gtk.Box(spacing=10)
+            icon = Gtk.Image.new_from_icon_name(NAV_ICONS.get(key, 'preferences-other-symbolic'))
+            icon.add_css_class('nav-icon')
+            content.append(icon)
+            content.append(label(title))
+            row.set_child(content)
+            self.nav_rows[key] = row
+            self.nav_list.append(row)
+        self.sync_navigation_selection()
+
+    def filter_navigation(self, *_):
+        query = self.nav_search.get_text().strip().casefold()
+        for row in self.nav_rows.values():
+            row.set_visible(not query or query in row.search_text)
+
+    def navigate_to_row(self, _listbox, row):
+        if row is None:
+            return
+        self.stack.set_visible_child_name(row.page_key)
+        self.nav_search.set_text('')
+
+    def sync_navigation_selection(self):
+        key = self.stack.get_visible_child_name()
+        row = self.nav_rows.get(key)
+        if row is not None:
+            self.nav_list.select_row(row)
 
     def stop_watch(self, *_):
         self.watch.cancel()
@@ -262,6 +341,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.perform('Vérification des fichiers…', desktop.health_report, finish)
 
     def on_page(self, *_):
+        self.sync_navigation_selection()
         if self.stack.get_visible_child_name() == 'firefox':
             self.refresh_firefox_settings()
         if self.stack.get_visible_child_name() == 'shortcuts':
@@ -273,6 +353,9 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         if key == Gdk.KEY_f:
             self.stack.set_visible_child_name('wallpaper')
             self.library_query.grab_focus()
+        elif key == Gdk.KEY_k:
+            self.nav_search.grab_focus()
+            self.nav_search.set_text('')
         elif key == Gdk.KEY_o:
             self.import_files_dialog()
         elif key == Gdk.KEY_h:
