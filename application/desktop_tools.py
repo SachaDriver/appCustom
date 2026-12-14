@@ -1,5 +1,6 @@
 import base64
 import configparser
+import filecmp
 import re
 import shutil
 import stat
@@ -534,7 +535,132 @@ def import_cursor_theme(source):
     return name
 
 
-def import_cursor_pack(source):
+def import_cursor_files(paths):
+    files = list(dict.fromkeys(Path(path).resolve(strict=True) for path in paths))
+    if not files:
+        raise ValueError('Sélectionne au moins un fichier de curseur.')
+    if len(files) == 1:
+        source = files[0]
+        if source.is_dir():
+            return [import_cursor_theme(source)]
+        if source.suffix.lower() == '.zip':
+            return import_cursor_pack(source, return_names=True)
+    if any(not path.is_file() for path in files):
+        raise ValueError('Choisis un dossier seul ou une sélection de fichiers.')
+    if len(files) > 120 or sum(path.stat().st_size for path in files) > 300 * 1024 * 1024:
+        raise ValueError('La sélection dépasse la taille maximale pour un pack de curseurs.')
+    with tempfile.TemporaryDirectory(prefix='atelier-curseur-fichiers-') as scratch:
+        name = files[0].stem if len(files) == 1 else 'Curseurs importés'
+        name = re.sub(r'[\[\]\x00-\x1f]', '-', name).strip() or 'Curseur importé'
+        if name == 'default':
+            name = 'Curseur importé'
+        base = name
+        counter = 2
+        icons = core.HOME / '.local/share/icons'
+        while (icons / name).exists() or (icons / name).is_symlink():
+            name = f'{base} {counter}'
+            counter += 1
+        theme = Path(scratch) / name
+        if all(path.suffix.lower() in ('.cur', '.ani') for path in files):
+            from windows_cursors import convert_pack
+            convert_pack(files, theme)
+        else:
+            cursors = theme / 'cursors'
+            cursors.mkdir(parents=True)
+            for path in files:
+                with path.open('rb') as cursor:
+                    if cursor.read(4) != b'Xcur':
+                        raise ValueError(f'Format de curseur non reconnu · {path.name}. Sépare les ZIP et les fichiers Windows des fichiers XCursor.')
+                target_name = path.stem if path.suffix.lower() == '.xcursor' else path.name
+                if len(files) == 1:
+                    target_name = 'left_ptr'
+                shutil.copyfile(path, cursors / target_name)
+            if not (cursors / 'left_ptr').exists():
+                pointer = next((name for name in ('default', 'arrow', 'top_left_arrow')
+                                if (cursors / name).is_file()), None)
+                if pointer is None:
+                    raise ValueError('Ajoute le fichier left_ptr ou sélectionne un seul curseur.')
+                (cursors / 'left_ptr').symlink_to(pointer)
+            for alias in ('default', 'arrow', 'top_left_arrow'):
+                if not (cursors / alias).exists():
+                    (cursors / alias).symlink_to('left_ptr')
+            (theme / 'index.theme').write_text(f'[Icon Theme]\nName={name}\nInherits=Yaru\n')
+        return [import_cursor_theme(theme)]
+
+
+def _is_generated_windows_cursor_theme(path):
+    """Only replace themes whose generated layout is unmistakably ours."""
+    if path.is_symlink() or not path.is_dir():
+        return False
+    index = path / 'index.theme'
+    cursors = path / 'cursors'
+    if not index.is_file() or not cursors.is_dir():
+        return False
+    try:
+        metadata = index.read_text()
+        if not (metadata.startswith(f'[Icon Theme]\nName={path.name}\nInherits=Yaru\n') and
+                metadata[len(f'[Icon Theme]\nName={path.name}\nInherits=Yaru\n'):].strip()
+                in ('', '# AtelierWindowsCursorTheme=1')):
+            return False
+        aliases = {alias: first for _, names in core.CURSOR_ROLES.values()
+                   for first, *extra in (names,) for alias in extra}
+        allowed = {name for _, names in core.CURSOR_ROLES.values() for name in names}
+        entries = list(cursors.iterdir())
+        if not any(item.name == 'left_ptr' and not item.is_symlink() for item in entries):
+            return False
+        for item in entries:
+            if item.name not in allowed:
+                return False
+            if item.is_symlink():
+                if item.readlink().is_absolute() or aliases.get(item.name) != item.readlink().as_posix():
+                    return False
+            elif not item.is_file() or item.read_bytes()[:4] != b'Xcur':
+                return False
+        return True
+    except (OSError, UnicodeError):
+        return False
+
+
+def _install_converted_cursor_theme(theme, icon_root):
+    name = theme.name
+    cursors = theme / 'cursors'
+    index = 2
+    while (icon_root / name).exists() or (icon_root / name).is_symlink():
+        existing = icon_root / name
+        old_cursors = existing / 'cursors'
+        if (not existing.is_symlink() and old_cursors.is_dir()
+                and {file.name for file in cursors.iterdir()} == {file.name for file in old_cursors.iterdir()}
+                and all(filecmp.cmp(file, old_cursors / file.name, shallow=False)
+                        for file in cursors.iterdir())):
+            return name
+        if name == theme.name and _is_generated_windows_cursor_theme(existing):
+            scratch = icon_root / '.atelier-replace-cursor'
+            if scratch.exists():
+                shutil.rmtree(scratch)
+            scratch.mkdir()
+            replacement = scratch / 'replacement'
+            shutil.copytree(theme, replacement, symlinks=True)
+            backup = scratch / 'previous'
+            try:
+                existing.rename(backup)
+                replacement.rename(existing)
+            except OSError:
+                if backup.exists() and not existing.exists():
+                    backup.rename(existing)
+                raise
+            finally:
+                shutil.rmtree(scratch, ignore_errors=True)
+            return name
+        name = f'{theme.name} {index}'
+        index += 1
+    if name != theme.name:
+        theme = theme.rename(theme.parent / name)
+    core.atomic_text(theme / 'index.theme',
+                     f'[Icon Theme]\nName={name}\nInherits=Yaru\n# AtelierWindowsCursorTheme=1\n')
+    return import_cursor_theme(theme)
+
+
+def import_cursor_pack(source, *, return_names=False):
     source = Path(source).resolve(strict=True)
     if source.suffix.lower() != '.zip' or not zipfile.is_zipfile(source):
         raise ValueError('Choisis une archive ZIP de curseurs lisible.')
@@ -562,7 +688,32 @@ def import_cursor_pack(source):
                 if not any(theme == parent or theme.is_relative_to(parent) for parent in selected):
                     selected.append(theme)
             if not selected:
-                raise ValueError('Aucun thème XCursor avec index.theme et cursors n’a été trouvé dans le ZIP.')
+                files = [file for file in unpacked.rglob('*')
+                         if file.is_file() and file.suffix.lower() in ('.ani', '.cur')]
+                if not files:
+                    raise ValueError('Le ZIP ne contient ni thème XCursor ni curseur Windows ANI ou CUR.')
+                from windows_cursors import convert_pack
+                groups = {}
+                for file in sorted(files):
+                    groups.setdefault(file.parent, []).append(file)
+                stage = Path(scratch) / 'conversion'
+                for parent, cursors in groups.items():
+                    name = source.stem if parent == unpacked else parent.name
+                    if any(ord(char) < 32 or char in '[]' for char in name) or name == 'default':
+                        raise ValueError('Nom du pack de curseurs incompatible.')
+                    converted = stage / name
+                    if converted.exists():
+                        variant = parent.parent.name if parent.parent != unpacked else 'variante'
+                        if any(ord(char) < 32 or char in '[]' for char in variant):
+                            variant = 'variante'
+                        converted = stage / f'{name} ({variant})'
+                        if converted.exists():
+                            raise ValueError(f'Plusieurs variantes du ZIP portent le nom {name}.')
+                    convert_pack(cursors, converted)
+                    selected.append(converted)
+                for theme in selected:
+                    installed.append(_install_converted_cursor_theme(theme, icon_root))
+                return installed if return_names else ', '.join(installed)
             names = [theme.name for theme in selected]
             if len(names) != len(set(names)):
                 raise ValueError('Le pack contient plusieurs thèmes qui portent le même nom de dossier.')
@@ -578,7 +729,7 @@ def import_cursor_pack(source):
                         raise ValueError('Le pack contient un lien vers un fichier extérieur à un thème.')
             for theme in selected:
                 installed.append(import_cursor_theme(theme))
-    return installed[0] if len(installed) == 1 else ', '.join(installed)
+    return installed if return_names else ', '.join(installed)
 
 
 def health_report():
