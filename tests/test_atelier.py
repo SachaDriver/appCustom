@@ -60,6 +60,16 @@ class AtelierTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             desktop.import_cursor_pack(source)
 
+    def test_cursor_packs_follow_import_order_most_recent_first(self):
+        icons = self.root / '.local/share/icons'
+        for name, imported_at in (('Pack ancien', 100), ('Pack récent', 200)):
+            cursors = icons / name / 'cursors'
+            cursors.mkdir(parents=True)
+            os.utime(cursors.parent, ns=(imported_at, imported_at))
+        themes = core.cursor_themes()
+        self.assertEqual(themes[:2], ['Pack récent', 'Pack ancien'])
+        self.assertLess(themes.index('Pack ancien'), themes.index('Yaru'))
+
     def test_shortcuts(self):
         for key in desktop.ACTIONS:
             path = desktop.ensure_shortcut(key, trust=False)

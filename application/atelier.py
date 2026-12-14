@@ -569,10 +569,17 @@ def start_engine(item, prefs):
                     sys.executable, str(Path(__file__).with_name('bocchi-clicks.py')), str(folder))
             return
     stop_engine()
-    message = '\n'.join(diagnostic.strip().splitlines()[-7:])
-    if project['type'].lower() == 'scene' and not prefs.get('engine_assets'):
-        message += '\nSi la scène demande des ressources, choisis son dossier assets dans l’Atelier.'
-    raise RuntimeError(message.strip() or 'Wallpaper Engine n’a pas rendu de première image.')
+    lines = diagnostic.strip().splitlines()
+    message = '\n'.join(lines[-7:])
+    missing = next((line.rsplit('[', 1)[-1].rstrip(']') for line in reversed(lines)
+                    if 'Cannot find requested file' in line and '[' in line), None)
+    if project['type'].lower() == 'scene' and missing:
+        summary = (f'Ressource de scène manquante ({missing}). '
+                   'Choisis le dossier assets d’origine de Wallpaper Engine dans Fonds d’écran.')
+        raise RuntimeError(f'{summary}\n\n{message}')
+    raise RuntimeError('Wallpaper Engine n’a pas rendu de première image.' +
+                       (f'\n\n{message}' if message else ''))
+
 
 
 def current_background():
@@ -932,10 +939,24 @@ def apply_motion(prefs):
 
 
 def cursor_themes():
-    roots = (HOME / '.icons', HOME / '.local/share/icons', Path('/usr/share/icons'))
-    installed = {path.parent.name for root in roots for path in root.glob('*/cursors') if path.is_dir()}
-    installed.discard('default')
-    return sorted(installed | {'Yaru'}, key=str.casefold)
+    user_roots = (HOME / '.icons', HOME / '.local/share/icons')
+    system_root = Path('/usr/share/icons')
+    imported = {}
+    for root in user_roots:
+        for path in root.glob('*/cursors'):
+            if not path.is_dir() or path.parent.name == 'default':
+                continue
+            try:
+                imported[path.parent.name] = max(imported.get(path.parent.name, 0),
+                                                 path.parent.stat().st_mtime_ns)
+            except OSError:
+                continue
+    system = {path.parent.name for path in system_root.glob('*/cursors') if path.is_dir()}
+    system.discard('default')
+    system.update({'Yaru'})
+    recent_first = sorted(imported, key=lambda name: (-imported[name], name.casefold()))
+    built_in = sorted(system - imported.keys(), key=str.casefold)
+    return recent_first + built_in
 
 
 def cursor_role_candidates(role):
