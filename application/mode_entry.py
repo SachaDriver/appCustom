@@ -3,10 +3,39 @@ import argparse
 import shutil
 import sys
 
-from gi.repository import Gio
+from gi.repository import Gio, GLib
 
 import atelier as core
 import desktop_tools as desktop
+
+
+def switch_appearance(animated, interface, prefs):
+    groups = {
+        'interface': (interface, ('gtk-theme', 'icon-theme', 'color-scheme', 'cursor-size',
+                                  'clock-show-date', 'clock-show-seconds')),
+        'dock': (desktop.settings_if_available(core.SCHEMA_DOCK),
+                 ('dock-fixed', 'extend-height', 'dock-position', 'dash-max-icon-size',
+                  'background-opacity', 'transparency-mode', 'custom-theme-running-dots-color',
+                  'custom-theme-customize-running-dots', 'click-action', 'show-mounts-network')),
+    }
+    saved = prefs.get('animated_appearance', {})
+    if not animated and (core.current_mode() == 'anime' or not saved):
+        saved = {name: {key: settings.get_value(key).unpack() for key in keys}
+                 for name, (settings, keys) in groups.items() if settings is not None}
+        active = core.active_extensions()
+        saved['shell'] = {key: extension in active for key, (extension, _) in desktop.SHELL_FEATURES.items()}
+        prefs['animated_appearance'] = saved
+        core.save(prefs)
+    for name, (settings, keys) in groups.items():
+        if settings is None:
+            continue
+        for key in keys:
+            if not animated:
+                settings.reset(key)
+            elif key in saved.get(name, {}):
+                kind = settings.get_value(key).get_type_string()
+                core.checked(settings.set_value(key, GLib.Variant(kind, saved[name][key])), key)
+    Gio.Settings.sync()
 
 
 def take_mode(mode):
@@ -16,6 +45,7 @@ def take_mode(mode):
     core.checked(settings.set_boolean('enable-animations', animated), 'les animations GNOME')
     themes = core.cursor_themes()
     prefs = core.load()
+    switch_appearance(animated, settings, prefs)
     custom = prefs.get('cursor_mix_theme') if animated else None
     theme = custom if custom in themes else ('MadokaMagica' if animated and 'MadokaMagica' in themes else 'Yaru')
     core.apply_cursor(theme, settings.get_int('cursor-size'))
@@ -34,13 +64,16 @@ def take_mode(mode):
         'dock_click': animated,
         'dock_network': not animated,
     }
+    if animated:
+        defaults.update(prefs.get('animated_appearance', {}).get('shell', {}))
+    else:
+        defaults.update(lock=False, clock=False, genie=False)
     desktop.apply_options(defaults)
     dock = desktop.settings_if_available(core.SCHEMA_DOCK)
-    if dock:
-        core.apply_dock(0)
-        core.checked(dock.set_boolean('custom-theme-customize-running-dots', animated), 'les indicateurs du dock')
-        if animated:
-            core.checked(dock.set_string('custom-theme-running-dots-color', '#e2e2e2'), 'les indicateurs du dock')
+    if dock and animated:
+        core.apply_dock(prefs.get('dock_opacity', 0))
+        core.checked(dock.set_boolean('custom-theme-customize-running-dots', True), 'les indicateurs du dock')
+        core.checked(dock.set_string('custom-theme-running-dots-color', '#e2e2e2'), 'les indicateurs du dock')
     desktop.firefox_image(False)
     core.after_mode(mode)
     terminal_setup(animated)
@@ -75,14 +108,31 @@ def terminal_setup(animated):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Appliquer un mode de l’Atelier du bureau.')
-    parser.add_argument('mode', choices=['anime', 'serieux', 'image-firefox'])
+    parser.add_argument('mode', choices=[key for key in desktop.ACTIONS if key != 'atelier'])
     args = parser.parse_args(argv)
     with core.wallpaper_lock():
         if args.mode == 'image-firefox':
+            if core.current_mode() != 'anime':
+                raise ValueError('L’image d’accueil est réservée au mode animé.')
             desktop.firefox_image()
+        elif args.mode == 'favori-suivant':
+            core.next_favorite()
         else:
-            take_mode(args.mode)
-            core.atomic_text(core.DATA / 'mode-actif', args.mode + '\n')
+            previous = core.current_mode()
+            target = args.mode
+            if target == 'basculer':
+                target = 'anime' if previous == 'serieux' else 'serieux'
+            try:
+                take_mode(target)
+                core.atomic_text(core.DATA / 'mode-actif', target + '\n')
+            except Exception as error:
+                if target == previous:
+                    raise
+                try:
+                    take_mode(previous)
+                except Exception as rollback:
+                    raise ValueError(f'{error} · Retour au mode précédent incomplet ({rollback}).') from error
+                raise ValueError(f'{error} · Mode précédent réappliqué.') from error
 
 
 if __name__ == '__main__':

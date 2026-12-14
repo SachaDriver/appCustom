@@ -21,7 +21,7 @@ AREAS = {
     'shortcuts': 'Raccourcis du Bureau',
 }
 PREFS = {
-    'desktop': ('colors', 'menu_opacity', 'dock_opacity', 'effect', 'duration', 'motion', 'dock_hover',
+    'desktop': ('animated_appearance', 'colors', 'menu_opacity', 'dock_opacity', 'effect', 'duration', 'motion', 'dock_hover',
                 'desktop_options'),
     'wallpapers': ('animated_wallpaper', 'fixed_wallpaper', 'last_wallpaper', 'default_background',
                    'engine_assets', 'resume_engine', 'favorites', 'wallpaper_names'),
@@ -445,9 +445,9 @@ def restore_shortcuts(manifest):
     folder = desktop.special_directory('desktop')
     for item in manifest['shortcuts']:
         action, name = item['action'], item['path']
-        if action not in desktop.SHORTCUTS or Path(name).name != name or not name.endswith('.desktop'):
+        if action not in desktop.ACTIONS or Path(name).name != name or not name.endswith('.desktop'):
             continue
-        if name != desktop.SHORTCUTS[action][0] and not name.startswith('atelier-action-'):
+        if name != desktop.ACTIONS[action][0] and not name.startswith('atelier-action-'):
             continue
         desktop.ensure_shortcut(action, path=folder / name, name=item.get('name'))
 

@@ -22,6 +22,19 @@ SHORTCUTS = {
     'serieux': ('mode-serieux.desktop', 'Mode sérieux', 'utilities-terminal'),
     'image-firefox': ('image-firefox.desktop', 'Image Firefox', 'firefox'),
 }
+ACTIONS = {
+    **SHORTCUTS,
+    'basculer': ('atelier-action-basculer.desktop', 'Alterner les deux modes', 'object-flip-horizontal'),
+    'favori-suivant': ('atelier-action-favori.desktop', 'Fond favori suivant', 'starred'),
+}
+DESCRIPTIONS = {
+    'atelier': 'Ouvre le tableau de bord et les réglages du bureau.',
+    'anime': 'Active le fond animé, le thème personnalisé et les options enregistrées.',
+    'serieux': 'Rétablit le bureau Ubuntu et le fond fixe.',
+    'image-firefox': 'Affiche ou masque l’image d’accueil de Firefox en mode animé.',
+    'basculer': 'Passe du mode sérieux au mode animé et inversement.',
+    'favori-suivant': 'Parcourt les favoris disponibles du mode actif. En mode sérieux, seules les images sont utilisées.',
+}
 PANEL = {
     'clock-show-date': 'Date dans la barre du haut',
     'clock-show-weekday': 'Jour de la semaine',
@@ -51,7 +64,7 @@ def special_directory(kind):
 
 
 def launch_target(action):
-    if action not in SHORTCUTS:
+    if action not in ACTIONS:
         raise ValueError('Action de raccourci inconnue.')
     binary = core.HOME / '.local/bin' / ('atelier-bureau' if action == 'atelier' else 'mode-bureau')
     return (str(binary),) if action == 'atelier' else (str(binary), action)
@@ -67,9 +80,9 @@ def desktop_exec(argv):
 def launcher_text(action, name=None):
     if name and (not name.strip() or len(name) > 80 or any(ord(char) < 32 or char == '\\' for char in name)):
         raise ValueError('Le nom doit contenir au plus 80 caractères, sur une ligne.')
-    _, default, icon = SHORTCUTS[action]
+    _, default, icon = ACTIONS[action]
     return (f'[Desktop Entry]\nType=Application\nName={name or default}\n'
-            f'Exec={desktop_exec(launch_target(action))}\nIcon={icon}\n'
+            f'Comment={DESCRIPTIONS[action]}\nExec={desktop_exec(launch_target(action))}\nIcon={icon}\n'
             f'Terminal=false\nCategories=Settings;DesktopSettings;\nStartupNotify=true\n'
             f'X-Atelier-Action={action}\n')
 
@@ -103,7 +116,7 @@ def shortcut_status(path, action):
 
 
 def ensure_shortcut(action, *, path=None, name=None, trust=True):
-    path = path or special_directory('desktop') / SHORTCUTS[action][0]
+    path = path or special_directory('desktop') / ACTIONS[action][0]
     if (path.exists() or path.is_symlink()) and not owned_shortcut(path, action):
         raise ValueError(f'Le fichier {path.name} appartient à un autre raccourci.')
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -123,11 +136,17 @@ def extra_shortcuts():
     desktop = special_directory('desktop')
     extra = []
     for path in sorted(desktop.glob('atelier-action-*.desktop')):
-        app = Gio.DesktopAppInfo.new_from_filename(str(path))
-        if app:
-            action = app.get_string('X-Atelier-Action')
-            if action in SHORTCUTS and owned_shortcut(path, action):
-                extra.append((path, action, app.get_name()))
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = GLib.KeyFile.new()
+        try:
+            data.load_from_file(str(path), GLib.KeyFileFlags.NONE)
+            action = data.get_string('Desktop Entry', 'X-Atelier-Action')
+            name = data.get_string('Desktop Entry', 'Name')
+        except GLib.Error:
+            continue
+        if action in ACTIONS and owned_shortcut(path, action):
+            extra.append((path, action, name))
     return extra
 
 
@@ -235,8 +254,17 @@ def install_firefox_prefs(profile, enabled):
     block = re.compile(r'^' + re.escape(start) + r'\n.*?^' + re.escape(end) + r'\n?', re.M | re.S)
     remainder = block.sub('', old)
     target = remainder
-    if enabled:
-        values = ''.join(f'user_pref("{key}", true);\n' for key in FX_PREFS)
+    managed = (profile / 'chrome/verre-fume-interface.css').is_file()
+    if enabled or managed or start in old:
+        # Migrate the original unmarked Atelier preferences on managed profiles.
+        legacy = [f'user_pref("{key}", true);' for key in FX_PREFS]
+        if managed and all(line in remainder.splitlines() for line in legacy):
+            remainder = ''.join(line for line in remainder.splitlines(keepends=True)
+                                if line.strip() not in legacy)
+        # Firefox persists user.js values in prefs.js across restarts.
+        keys = FX_PREFS if enabled else FX_PREFS[1:]
+        value = 'true' if enabled else 'false'
+        values = ''.join(f'user_pref("{key}", {value});\n' for key in keys)
         target = remainder.rstrip() + f'\n\n{start}\n{values}{end}\n'
     if target != old:
         core.atomic_text(path, target)
@@ -511,3 +539,31 @@ def import_cursor_pack(source):
             for theme in selected:
                 installed.append(import_cursor_theme(theme))
     return installed[0] if len(installed) == 1 else ', '.join(installed)
+
+
+def health_report():
+    prefs = core.load()
+    entries = core.all_wallpapers(prefs)
+    issues = []
+    for item in entries:
+        path = core.asset_path(item)
+        try:
+            if item['kind'] == 'engine':
+                core.scene_project(path)
+            elif not path.is_file():
+                raise ValueError('Fichier absent')
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            issues.append(f'• {item["name"]} · {error}')
+    lines = [f'Bibliothèque · {len(entries) - len(issues)} sur {len(entries)} fonds avec fichiers présents', *issues]
+    for key in core.MODE_WALLPAPERS.values():
+        if prefs.get(key) and not any(x['id'] == prefs[key] for x in entries):
+            lines.append('• Association introuvable pour le mode ' + ('animé' if key == 'animated_wallpaper' else 'sérieux'))
+    if prefs.get('engine_assets') and not Path(prefs['engine_assets']).is_dir():
+        lines.append('• Ressources Wallpaper Engine introuvables')
+    folder = special_directory('desktop')
+    lines.append('\nRaccourcis du Bureau')
+    launchers = [(folder / data[0], code, data[1]) for code, data in SHORTCUTS.items()]
+    for path, code, name in launchers + extra_shortcuts():
+        lines.append(f'• {name} · {shortcut_status(path, code)}')
+    lines.append(f'\nProfils Firefox détectés · {len(firefox_profiles())}')
+    return '\n'.join(lines)

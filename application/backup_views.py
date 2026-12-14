@@ -130,7 +130,7 @@ class BackupPanel:
                 self.dock_size.set_value(dock.get_int('dash-max-icon-size'))
             interface = Gio.Settings.new('org.gnome.desktop.interface')
             self.global_motion.set_active(interface.get_boolean('enable-animations'))
-            self.effect.set_selected(list(core.EFFECTS).index(self.prefs.get('effect', 'native')))
+            self.effect.set_selected(list(core.EFFECTS).index(self.prefs['effect']) if self.prefs.get('effect') in core.EFFECTS else 0)
             self.duration.set_value(self.prefs.get('duration', 210))
             self.dock_hover.set_active(core.FLOURISH in core.active_extensions())
             self.refresh_wallpaper_status()

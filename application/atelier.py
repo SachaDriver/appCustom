@@ -727,6 +727,21 @@ def current_mode():
     return 'anime' if Path(terminal.get_string('exec')).name == 'kitty-madoka' else 'serieux'
 
 
+def next_favorite():
+    with wallpaper_lock():
+        prefs = load()
+        mode = current_mode()
+        choices = {item['id']: item for item in all_wallpapers(prefs)
+                   if (mode == 'anime' or item['kind'] == 'image') and asset_path(item).exists()}
+        ids = [key for key in prefs.get('favorites', []) if key in choices]
+        if not ids:
+            raise ValueError('Ajoute une image aux favoris pour ce mode.' if mode == 'serieux'
+                             else 'Ajoute un fond disponible aux favoris.')
+        current = prefs.get(MODE_WALLPAPERS[mode])
+        index = (ids.index(current) + 1) % len(ids) if current in ids else 0
+        return choose_wallpaper(choices[ids[index]], mode)
+
+
 def choose_wallpaper(item, mode=None):
     with wallpaper_lock():
         prefs = load()
@@ -1042,11 +1057,19 @@ def after_mode(mode):
             checked(dock.set_string('custom-theme-running-dots-color', color_values(prefs)['dock']),
                     'les indicateurs du dock')
         if 'effect' in prefs:
-            apply_motion(prefs)
+            from desktop_tools import installed_extensions
+            extensions = installed_extensions()
+            motion = dict(prefs)
+            if FLOURISH not in extensions:
+                motion['dock_hover'] = False
+            if BMW not in extensions or motion['effect'] not in EFFECTS:
+                motion['effect'] = 'native'
+            apply_motion(motion)
         item = item or next((entry for entry in backgrounds if entry['kind'] == 'yoru'), None)
     elif item and item['kind'] != 'image':
         item = None
-    apply_options(prefs.get('desktop_options', {}).get(mode, {}))
+    if mode == 'anime':
+        apply_options(prefs.get('desktop_options', {}).get(mode, {}))
     if item:
         show_wallpaper(item, prefs)
     else:

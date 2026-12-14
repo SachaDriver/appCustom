@@ -38,16 +38,20 @@ def check_dependencies():
         if (Gtk.get_major_version(), Gtk.get_minor_version()) < (4, 10):
             raise ValueError('GTK 4.10 ou plus récent est nécessaire.')
     except (ImportError, ValueError) as error:
-        raise ValueError('Installe les paquets python3-gi et gir1.2-gtk-4.0 d’Ubuntu.') from error
+        raise ValueError('GTK 4.10 et Python GI sont requis sur ce poste.') from error
     for program in ('gnome-shell', 'gnome-extensions', 'systemctl', 'glib-compile-schemas', 'gapplication'):
         if not shutil.which(program):
             raise ValueError(f'Le programme {program} est introuvable. Utilise une session Ubuntu GNOME.')
 
 
-def install(add_extensions=True, add_shortcuts=True):
+def install(add_extensions=True, add_shortcuts=True, complete=False):
     check_dependencies()
     home = Path.home()
     data = home / '.local/share/atelier-bureau'
+    installed = []
+    if complete:
+        from portable import prepare
+        installed = prepare(home, add_extensions)
     binary = home / '.local/bin'
     for payload in sorted(PAYLOAD.rglob('*')):
         relative = payload.relative_to(PAYLOAD)
@@ -82,7 +86,20 @@ def install(add_extensions=True, add_shortcuts=True):
         cmd = desktop.desktop_exec(('/usr/bin/python3', str(data / 'atelier.py'), '--resume-engine'))
         atomic_text(startup, '[Desktop Entry]\nType=Application\nName=Reprendre le fond de l’Atelier\n'
                     f'Exec={cmd}\nTerminal=false\nNoDisplay=true\nOnlyShowIn=GNOME;\n')
-    installed = desktop.prepare_extensions() if add_extensions else []
+    if add_extensions:
+        installed.extend(desktop.prepare_extensions())
+    if complete:
+        import atelier
+        with atelier.wallpaper_lock():
+            prefs = atelier.load()
+            examples = prefs.setdefault('examples_installed', [])
+            for folder in sorted((PACKAGE / 'exemples').iterdir()):
+                if (folder / 'project.json').is_file() and folder.name not in examples:
+                    atelier.import_wallpaper(folder)
+                    examples.append(folder.name)
+                    prefs = atelier.load()
+                    prefs['examples_installed'] = examples
+                    atelier.save(prefs)
     print('Atelier du bureau installé pour ce compte.')
     if installed:
         print('Extensions préparées. Reconnecte-toi pour que GNOME les détecte.')
@@ -96,6 +113,7 @@ def install(add_extensions=True, add_shortcuts=True):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Installer Atelier du bureau dans le dossier utilisateur')
     parser.add_argument('--verifier', action='store_true', help='Afficher les prérequis sans installer')
+    parser.add_argument('--complet', action='store_true', help='Installer Kitty, le moteur Linux et les exemples')
     parser.add_argument('--sans-extensions', action='store_true')
     parser.add_argument('--sans-raccourcis', action='store_true')
     args = parser.parse_args()
@@ -110,7 +128,7 @@ if __name__ == '__main__':
                            or (local / 'bin' / command).is_file())
                 print(f'{label} : {"disponible" if present else "facultatif, introuvable"}')
         else:
-            install(not args.sans_extensions, not args.sans_raccourcis)
+            install(not args.sans_extensions, not args.sans_raccourcis, args.complet)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(error, file=sys.stderr)
         raise SystemExit(1) from error

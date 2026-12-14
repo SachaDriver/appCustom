@@ -69,6 +69,7 @@ class DesktopPanels:
         self.desktop_mode_label = text('')
         page.append(self.desktop_mode_label)
         apply = action('Appliquer et mémoriser', self.save_desktop_options)
+        self.desktop_apply = apply
         apply.add_css_class('suggested-action')
         page.append(apply)
 
@@ -137,7 +138,10 @@ class DesktopPanels:
         template, clipboard = desktop.file_extras()
         self.file_template.set_active(template.exists())
         self.file_clipboard.set_active(clipboard.exists())
-        self.desktop_mode_label.set_text(f'Les options seront enregistrées pour le {core.MODE_LABELS[core.current_mode()]}.'.capitalize())
+        self.desktop_apply.set_label('Appliquer pour cette session' if core.current_mode() == 'serieux' else 'Appliquer et mémoriser')
+        self.desktop_mode_label.set_text(
+            'Ces réglages sont temporaires. Le prochain passage en mode sérieux rétablira le thème Ubuntu.'
+            if core.current_mode() == 'serieux' else 'Les options seront enregistrées pour le mode animé.')
 
     def save_desktop_options(self, _widget):
         values = {key: control.get_active() for key, control in self.desktop_controls.items() if control.get_sensitive()}
@@ -151,11 +155,12 @@ class DesktopPanels:
                 prefs = core.load()
                 mode = core.current_mode()
                 desktop.apply_options(values, strict=True)
-                prefs.setdefault('desktop_options', {})[mode] = values
-                core.save(prefs)
+                if mode == 'anime':
+                    prefs.setdefault('desktop_options', {})[mode] = values
+                    core.save(prefs)
 
         self.perform('Application des réglages du bureau…', apply,
-                     lambda _: self.report('Réglages mémorisés. Relance Firefox ou Fichiers pour actualiser leur thème.'))
+                     lambda _: self.report('Réglages appliqués. Relance Firefox ou Fichiers pour actualiser leur thème.'))
 
     def save_file_extras(self, _widget):
         template, clipboard = self.file_template.get_active(), self.file_clipboard.get_active()
@@ -172,9 +177,17 @@ class DesktopPanels:
         self.shortcut_list = section(page, 'Raccourcis du Bureau')
         page.append(action('Créer ou réparer les quatre raccourcis', self.ensure_all_shortcuts))
         custom = section(page, 'Nouveau raccourci')
-        self.shortcut_action = Gtk.DropDown.new_from_strings([data[1] for data in desktop.SHORTCUTS.values()])
+        self.shortcut_action = Gtk.DropDown.new_from_strings([data[1] for data in desktop.ACTIONS.values()])
         self.shortcut_name = Gtk.Entry(placeholder_text='Nom sur le Bureau', max_length=80)
         custom.append(row('Action', self.shortcut_action))
+        description = text('')
+        def explain(*_):
+            key = list(desktop.ACTIONS)[self.shortcut_action.get_selected()]
+            description.set_text(desktop.DESCRIPTIONS[key])
+            self.shortcut_name.set_placeholder_text(desktop.ACTIONS[key][1])
+        self.shortcut_action.connect('notify::selected', explain)
+        explain()
+        custom.append(description)
         custom.append(self.shortcut_name)
         custom.append(action('Créer le raccourci', self.create_named_shortcut))
         self.refresh_shortcuts()
@@ -229,7 +242,7 @@ class DesktopPanels:
                                           lambda _: self.done_shortcuts('Raccourci retiré du Bureau.')))
 
     def create_named_shortcut(self, _widget):
-        action_key = list(desktop.SHORTCUTS)[self.shortcut_action.get_selected()]
-        name = self.shortcut_name.get_text()
+        action_key = list(desktop.ACTIONS)[self.shortcut_action.get_selected()]
+        name = self.shortcut_name.get_text().strip() or desktop.ACTIONS[action_key][1]
         self.perform('Création du raccourci…', lambda: desktop.new_shortcut(action_key, name),
                      lambda path: self.done_shortcuts(f'{path.name} · {desktop.shortcut_status(path, action_key)}'))
