@@ -14,7 +14,6 @@ from backup_views import BackupPanel
 import desktop_tools as desktop
 from desktop_views import DesktopPanels
 import sources
-from vsthemes_view import VSThemesView
 
 COLOR_LABELS = {
     'panel': 'Barre du haut',
@@ -81,8 +80,16 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
 
         css = Gtk.CssProvider()
         css.load_from_data(b'''
-            .atelier .page { padding: 26px 30px; }
-            .atelier .heading { font-size: 24px; font-weight: bold; }
+            .atelier { background-color: #1b1d24; color: #eeeef4; }
+            .atelier headerbar { background: #22242d; color: #eeeef4; }
+            .atelier .page { padding: 22px 24px; }
+            .atelier stacksidebar, .atelier stacksidebar list { background: #20222a; }
+            .atelier stacksidebar row:selected { background: #354940; color: #ddffed; }
+            .atelier button.suggested-action { background: #a4e2c6; color: #16271e; }
+            .atelier button.suggested-action:hover { background: #bbf1d8; }
+            .atelier button.suggested-action:disabled { background: #414740; color: #b0bbb5; }
+            .atelier .mode-icon { color: #a4e2c6; }
+            .atelier .heading { font-size: 27px; font-weight: bold; }
             .atelier .app-title { font-weight: bold; }
             .atelier .card { padding: 14px; border-radius: 12px; background: alpha(currentColor, .06); }
             .atelier .section { font-size: 17px; font-weight: bold; }
@@ -97,8 +104,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             .atelier .drop-note { padding: 5px 10px; border: 1px dashed alpha(currentColor, .42); border-radius: 6px; }
             .atelier .library row { padding: 9px 10px; border-radius: 6px; }
             .atelier .status { padding: 9px 15px; }
-            .atelier .vs-browser { background: #1b1b1e; color: #f2f2f2; border-radius: 12px; }
-            .atelier .vs-state { padding: 22px; }
+
 
         ''')
         Gtk.StyleContext.add_provider_for_display(self.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -109,7 +115,13 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.content.set_vexpand(True)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True, vexpand=True)
         sidebar = Gtk.StackSidebar(stack=self.stack, width_request=158)
-        self.content.append(sidebar)
+        side_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_width=158)
+        side_scroll.set_child(sidebar)
+        self.content.append(side_scroll)
+        nav = Gtk.ToggleButton(icon_name='sidebar-show-symbolic', active=True,
+                               tooltip_text='Afficher ou masquer la navigation')
+        nav.connect('toggled', lambda widget: side_scroll.set_visible(widget.get_active()))
+        titlebar.pack_start(nav)
         self.content.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.content.append(self.stack)
         layout.append(self.content)
@@ -140,6 +152,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.animations_page()
         self.terminal_page()
         self.desktop_page()
+        self.firefox_page()
         self.shortcut_page()
         self.backup_page()
         self.health_page()
@@ -169,12 +182,15 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         if not self.content.get_sensitive():
             return True
         self.pending = 0
-        prefs = core.load()
-        if self.prefs != prefs:
-            self.prefs = prefs
-            self.rebuild_library()
-        else:
-            self.refresh_wallpaper_status()
+        try:
+            prefs = core.load()
+            if self.prefs != prefs:
+                self.prefs = prefs
+                self.rebuild_library()
+            else:
+                self.refresh_wallpaper_status()
+        except (OSError, ValueError, RuntimeError, GLib.Error) as error:
+            self.report(f'Actualisation du bureau interrompue · {error}')
         return False
 
     def health_page(self):
@@ -194,6 +210,8 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.perform('Vérification des fichiers…', desktop.health_report, finish)
 
     def on_page(self, *_):
+        if self.stack.get_visible_child_name() == 'firefox':
+            self.refresh_firefox_settings()
         if self.stack.get_visible_child_name() == 'shortcuts':
             self.refresh_shortcuts()
 
@@ -309,7 +327,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         page = self.page('wallpaper', 'Fonds d’écran', 'Le mode actif change immédiatement. Pour l’autre mode, le fond sera prêt à la prochaine bascule. Le mode sérieux utilise une image fixe ou une capture vidéo.')
         page.set_spacing(10)
         toolbar = Gtk.Box(spacing=8)
-        import_button = button('Importer des fichiers…', lambda _: self.import_files_dialog(), True)
+        import_button = button('Importer fichiers ou ZIP…', lambda _: self.import_files_dialog(), True)
         import_button.set_tooltip_text('Sélectionne une ou plusieurs images, vidéos ou archives ZIP.')
         toolbar.append(import_button)
         project_button = button('Importer un projet complet…', lambda _: self.choose(
@@ -397,7 +415,16 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         page.append(reset)
 
         page.append(Gtk.Separator())
-        page.append(label('Wallpaper Engine', 'section'))
+        page.append(label('Importer depuis le Workshop ou VSThemes', 'section'))
+        page.append(label('Télécharge le projet dans ton navigateur, puis importe son ZIP ou le dossier extrait. Garde project.json et tous les fichiers ensemble. Les projets Web, vidéo et scène sont acceptés par l’importateur. Le rendu dépend du moteur Linux et des ressources du projet.', 'dim-label', wrap=True))
+        links = Gtk.Box(spacing=8)
+        for title, uri in (
+                ('Steam Workshop', 'https://steamcommunity.com/app/431960/workshop/'),
+                ('Downloader ManifestDex', 'https://manifestdex.com/workshop/431960'),
+                ('VSThemes', 'https://vsthemes.org/en/wallpapers/')):
+            links.append(Gtk.LinkButton(uri=uri, label=title))
+        page.append(links)
+        page.append(button('Importer un ZIP ou des fichiers…', lambda _: self.import_files_dialog()))
         page.append(label('Importe le dossier contenant project.json ou son ZIP complet. Les ressources supplémentaires concernent certaines scènes 3D.', 'dim-label', wrap=True))
         self.assets = label('', 'dim-label', wrap=True)
         page.append(setting_row('Ressources Wallpaper Engine', button('Choisir le dossier assets…', lambda _: self.choose(
@@ -412,13 +439,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.rebuild_library()
 
     def online_page(self):
-        page = self.page('online', 'En ligne', 'Ajoute des fonds à ta bibliothèque pour les appliquer quand tu veux.', scroll=False)
-        providers = Gtk.Stack(hhomogeneous=False, vhomogeneous=False, vexpand=True)
-        page.append(Gtk.StackSwitcher(stack=providers, halign=Gtk.Align.START))
-        page.append(providers)
-
-        wallhaven = column(10)
-        providers.add_titled(wallhaven, 'wallhaven', 'Wallhaven')
+        wallhaven = self.page('online', 'Wallhaven', 'Recherche des images fixes ou importe le lien d’une fiche Wallhaven.', scroll=False)
         line = Gtk.Box(spacing=8)
         self.wall_query = Gtk.SearchEntry(hexpand=True, placeholder_text='Rechercher une image fixe')
         self.wall_query.connect('activate', lambda *_: self.search_online(1, new_search=True))
@@ -452,11 +473,6 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         results = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         results.set_child(self.wall_grid)
         wallhaven.append(results)
-
-        self.vsthemes = VSThemesView(self)
-        providers.add_titled(self.vsthemes, 'vsthemes', 'VSThemes')
-        providers.connect('notify::visible-child-name', lambda stack, _: (
-            self.vsthemes.begin() if stack.get_visible_child_name() == 'vsthemes' else None))
 
     def search_online(self, page, *, new_search=False):
         query = self.wall_query.get_text() if new_search else self.wall_search
@@ -605,6 +621,8 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         serious = wallpapers.get(prefs.get('fixed_wallpaper'), wallpapers.get('gnome-image', 'Fond fixe GNOME'))
         if getattr(self, '_displayed_mode', mode) != mode and hasattr(self, 'desktop_controls'):
             self.refresh_desktop_panel()
+            if hasattr(self, 'firefox_preset'):
+                self.refresh_firefox_settings()
             interface = Gio.Settings.new('org.gnome.desktop.interface')
             self.cursor_size.set_value(interface.get_int('cursor-size'))
             theme = interface.get_string('cursor-theme')
@@ -950,6 +968,13 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.dock_size = slider(16, 96, dock.get_int('dash-max-icon-size') if dock else 42, ' px')
         self.dock_size.set_sensitive(dock is not None)
         dock_panel.append(setting_row('Taille des icônes', self.dock_size))
+        dock_presets = Gtk.Box(spacing=8, sensitive=dock is not None)
+        for name, opacity, size in (('Invisible', 0, 42), ('Compact', 72, 32), ('Opaque', 100, 48)):
+            def select(_, opacity=opacity, size=size):
+                self.dock_opacity.set_value(opacity)
+                self.dock_size.set_value(size)
+            dock_presets.append(button(name, select))
+        dock_panel.append(dock_presets)
         page.append(dock_panel)
         apply_dock = button('Appliquer le dock', self.save_dock)
         apply_dock.set_sensitive(dock is not None)
@@ -998,6 +1023,64 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
 
         self.perform('Mise à jour du dock…', apply, lambda _: self.report('Les réglages du dock sont appliqués.'))
 
+    def firefox_page(self):
+        page = self.page('firefox', 'Firefox', 'Choisis un préréglage ou règle toi-même la couleur et l’opacité des barres et menus. Ferme complètement Firefox puis rouvre-le après application.')
+        self.firefox_preset = Gtk.DropDown.new_from_strings([p[0] for p in desktop.FIREFOX_PRESETS.values()])
+        self.firefox_color = Gtk.ColorDialogButton(dialog=Gtk.ColorDialog(with_alpha=False))
+        self.firefox_opacity = slider(0, 100, 100, ' %')
+        panel = column(8)
+        panel.add_css_class('card')
+        panel.append(setting_row('Préréglage', self.firefox_preset))
+        panel.append(setting_row('Couleur des barres et menus', self.firefox_color))
+        panel.append(setting_row('Opacité des barres et menus', self.firefox_opacity))
+        page.append(panel)
+
+        def load_preset(*_):
+            preset = list(desktop.FIREFOX_PRESETS)[self.firefox_preset.get_selected()]
+            _, color, opacity = desktop.FIREFOX_PRESETS[preset]
+            self.set_firefox_controls(preset, color, opacity)
+
+        self.firefox_preset.connect('notify::selected', load_preset)
+        self.refresh_firefox_settings()
+        page.append(button('Appliquer pour le mode actif', self.save_firefox, True))
+        page.append(label('Image de la page d’accueil', 'section'))
+        page.append(button('Choisir une image…', lambda _: self.choose_image_for('firefox')))
+        page.append(button('Réparer les styles Firefox…', self.repair_browser))
+
+    def set_firefox_controls(self, preset, color, opacity):
+        value = Gdk.RGBA()
+        value.parse(color)
+        self.firefox_color.set_rgba(value)
+        self.firefox_color.set_sensitive(preset != 'native')
+        self.firefox_opacity.set_value(opacity)
+        self.firefox_opacity.set_sensitive(preset != 'native')
+
+    def refresh_firefox_settings(self):
+        preset = 'glass' if desktop.firefox_theme_active() else 'native'
+        style = self.prefs.get('firefox_styles', {}).get(core.current_mode(), {})
+        preset = style.get('preset', preset)
+        self.firefox_preset.set_selected(list(desktop.FIREFOX_PRESETS).index(preset))
+        _, color, opacity = desktop.FIREFOX_PRESETS[preset]
+        self.set_firefox_controls(preset, style.get('color', color), style.get('opacity', opacity))
+
+    def save_firefox(self, _):
+        color = self.firefox_color.get_rgba()
+        style = {
+            'preset': list(desktop.FIREFOX_PRESETS)[self.firefox_preset.get_selected()],
+            'color': '#{:02x}{:02x}{:02x}'.format(*(round(c * 255) for c in (color.red, color.green, color.blue))),
+            'opacity': round(self.firefox_opacity.get_value()),
+        }
+
+        def apply():
+            with core.wallpaper_lock():
+                prefs = core.load()
+                desktop.apply_firefox_style(style, require_profiles=True)
+                prefs.setdefault('firefox_styles', {})[core.current_mode()] = style
+                core.save(prefs)
+
+        self.perform('Application de l’apparence Firefox…', apply,
+                     lambda _: self.report('Style mémorisé pour ce mode. Ferme puis rouvre Firefox.'))
+
     def animations_page(self):
         page = self.page('animations', 'Animations', 'Le mode animé mémorise tes effets. En mode sérieux, les changements restent temporaires. Une durée plus courte accélère la transition.')
         panel = column(10)
@@ -1015,6 +1098,16 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.dock_hover = Gtk.Switch(active=core.FLOURISH in core.active_extensions(), valign=Gtk.Align.CENTER)
         panel.append(setting_row('Zoom au survol du dock', self.dock_hover))
         page.append(panel)
+        presets = Gtk.Box(spacing=8)
+        for name, effect, duration, enabled in (('Calme', 'native', 210, False),
+                ('GNOME', 'native', 210, True), ('Fondu doux', 'focus', 280, True)):
+            def select(_, effect=effect, duration=duration, enabled=enabled):
+                self.effect.set_selected(list(core.EFFECTS).index(effect))
+                self.duration.set_value(duration)
+                self.global_motion.set_active(enabled)
+                self.dock_hover.set_active(False)
+            presets.append(button(name, select))
+        page.append(presets)
         page.append(button('Appliquer les animations', self.save_animations, True))
 
     def save_animations(self, _button):
@@ -1085,6 +1178,20 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             self.kitty_colors[key] = picker
             kitty.append(setting_row(name, picker))
         page.append(kitty)
+        presets = Gtk.Box(spacing=8)
+        for name, font, tint, colors in (
+                ('Madoka', 13.5, 85, ('#faf0ff', '#ff9fce', '#f3a5d0')),
+                ('Contraste élevé', 15, 97, ('#ffffff', '#ffffff', '#27507d')),
+                ('Menthe', 14, 90, ('#e1fff2', '#8ee8c1', '#326854'))):
+            def select(_, font=font, tint=tint, colors=colors):
+                self.kitty_font.set_value(font)
+                self.kitty_tint.set_value(tint)
+                for picker, value in zip(self.kitty_colors.values(), colors):
+                    color = Gdk.RGBA()
+                    color.parse(value)
+                    picker.set_rgba(color)
+            presets.append(button(name, select))
+        page.append(presets)
         page.append(button('Appliquer à Kitty', self.save_kitty, True))
         page.append(button('Choisir l’image de Kitty…', lambda _: self.choose_image_for('kitty')))
         kitty_folder = core.HOME / '.config/kitty'
@@ -1231,7 +1338,9 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
     def modes_page(self):
         page = self.page('modes', 'Accueil', 'Choisis ton environnement. Les raccourcis du Bureau utilisent les mêmes réglages que ces boutons.')
         page.append(label('Mes modes', 'section'))
-        cards = Gtk.Box(spacing=14, homogeneous=True)
+        cards = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                            min_children_per_line=1, max_children_per_line=2,
+                            row_spacing=10, column_spacing=10)
         self.tiles = {}
         for key, detail in (
                 ('serieux', 'Fond fixe, thème Ubuntu, curseur standard et terminal système.'),
@@ -1240,7 +1349,12 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             card.add_css_class('card')
             card.add_css_class('mode')
             title = label('', 'section')
-            card.append(title)
+            header = Gtk.Box(spacing=9)
+            icon = Gtk.Image.new_from_icon_name('computer-symbolic' if key == 'serieux' else 'media-playback-start-symbolic')
+            icon.add_css_class('mode-icon')
+            header.append(icon)
+            header.append(title)
+            card.append(header)
             info = label(detail, 'dim-label', wrap=True)
             info.set_vexpand(True)
             card.append(info)

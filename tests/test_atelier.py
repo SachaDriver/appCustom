@@ -30,6 +30,36 @@ class AtelierTests(unittest.TestCase):
         self.image = self.root / 'test.svg'
         self.image.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12"/>')
 
+    def test_firefox_switch_presets(self):
+        profile = self.root / 'profile'
+        chrome = profile / 'chrome'
+        chrome.mkdir(parents=True)
+        css = chrome / 'userChrome.css'
+        css.write_text('/* personnalisation existante */')
+        assets = Path(desktop.__file__).parent / 'ressources/firefox'
+        shutil.copytree(assets, self.root / 'ressources/firefox')
+        with patch.object(desktop, 'firefox_profiles', return_value=[profile]):
+            for preset in ('glass', 'graphite', 'lavender', 'native'):
+                _, color, opacity = desktop.FIREFOX_PRESETS[preset]
+                desktop.apply_firefox_style(dict(preset=preset, color=color, opacity=opacity))
+                self.assertIn('personnalisation existante', css.read_text())
+                self.assertEqual('verre-fume-interface.css' in css.read_text(), preset == 'glass')
+                self.assertEqual('apparence Firefox' in css.read_text(), preset != 'native')
+                self.assertEqual(desktop.firefox_theme_active(), preset != 'native')
+                self.assertEqual('widget.transparent-windows", true' in (profile / 'user.js').read_text(),
+                                 preset == 'glass')
+
+    def test_import_cursor_pack(self):
+        source = self.root / 'themes.zip'
+        with zipfile.ZipFile(source, 'w') as archive:
+            for name in ('Sable', 'Nuit'):
+                archive.writestr(f'{name}/index.theme', f'[Icon Theme]\nName={name}\n')
+                archive.writestr(f'{name}/cursors/left_ptr', b'Xcur')
+        desktop.import_cursor_pack(source)
+        self.assertTrue({'Sable', 'Nuit'}.issubset(core.cursor_themes()))
+        with self.assertRaises(ValueError):
+            desktop.import_cursor_pack(source)
+
     def test_shortcuts(self):
         for key in desktop.ACTIONS:
             path = desktop.ensure_shortcut(key, trust=False)

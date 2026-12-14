@@ -29,6 +29,15 @@ def check(folder):
     item = core.import_wallpaper(image)
     w = ui.AtelierWindow(app)
     assert w.stack.get_visible_child_name() == 'modes'
+    for width, height in ((840, 600), (1280, 800)):
+        w.set_default_size(width, height)
+        w.present()
+        spin(.2)
+        assert w.get_width() <= width + 40, (width, w.get_width())
+        for page in w.stack.get_pages():
+            w.stack.set_visible_child_name(page.get_name())
+            spin(.03)
+            assert page.get_child().get_width() > 0
     for page in w.stack.get_pages():
         w.stack.set_visible_child_name(page.get_name())
         print(page.get_title(), page.get_child().measure(Gtk.Orientation.HORIZONTAL, -1)[0])
@@ -66,4 +75,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         with patch.multiple(core, DATA=folder, LIBRARY=folder / 'fonds', PREFERENCES=folder / 'preferences.json'):
-            check(folder)
+            errors = []
+            with patch.object(sys, 'excepthook', lambda kind, value, trace: errors.append(value)):
+                check(folder)
+            assert not errors, errors

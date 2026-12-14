@@ -54,10 +54,7 @@ class DesktopPanels:
         dock.append(row('Agrandissement des icônes au survol', self.hover_scale))
         look = section(page, 'Apparence et effets')
         self.add_desktop_switch(look, 'glass', 'Thème verre fumé pour GNOME et Fichiers')
-        self.add_desktop_switch(look, 'firefox', 'Thème verre fumé pour Firefox')
-        image = action('Choisir une image…', lambda _: self.choose_image_for('firefox'))
-        look.append(row('Image d’accueil Firefox', image))
-        look.append(action('Réparer Firefox…', self.repair_browser))
+        look.append(action('Personnaliser Firefox…', lambda _: self.stack.set_visible_child_name('firefox')))
         for key, (extension, label) in desktop.SHELL_FEATURES.items():
             control = self.add_desktop_switch(look, key, label)
             control.set_sensitive(extension in self.desktop_extensions)
@@ -125,9 +122,6 @@ class DesktopPanels:
         gtk = core.HOME / '.config/gtk-4.0/gtk.css'
         glass = core.THEME in active or (gtk.is_file() and '@import url("verre-fume.css");' in gtk.read_text())
         self.desktop_controls['glass'].set_active(glass)
-        styles = (profile / 'chrome/userChrome.css' for profile in desktop.firefox_profiles())
-        firefox = any(css.is_file() and 'verre-fume-interface.css' in css.read_text() for css in styles)
-        self.desktop_controls['firefox'].set_active(firefox)
         for key, (extension, _) in desktop.SHELL_FEATURES.items():
             self.desktop_controls[key].set_active(extension in active)
         zoom = 135

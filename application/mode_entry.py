@@ -76,6 +76,9 @@ def take_mode(mode):
         core.checked(dock.set_string('custom-theme-running-dots-color', '#e2e2e2'), 'les indicateurs du dock')
     desktop.firefox_image(False)
     core.after_mode(mode)
+    style = prefs.get("firefox_styles", {}).get(mode)
+    if style:
+        desktop.apply_firefox_style(style)
     terminal_setup(animated)
 
 

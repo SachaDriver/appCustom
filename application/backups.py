@@ -154,7 +154,8 @@ def capture_firefox(path):
     for name in FIREFOX_CSS:
         copy_optional(saved_firefox_path(name), path / name)
     copy_optional(desktop.firefox_image_source(), path / 'accueil.png')
-    return {'enabled': desktop.firefox_theme_active(), 'image': desktop.firefox_image_active()}
+    return {'enabled': desktop.firefox_theme_active(), 'image': desktop.firefox_image_active(),
+            'styles': core.load().get('firefox_styles', {})}
 
 
 def capture_wallpapers(path, prefs, include_files):
@@ -418,6 +419,8 @@ def repair_firefox():
             image = fallback[0] / 'accueil.png'
         copy_optional(image, staging / 'accueil.png')
         count = put_firefox(staging, enable=True, image=show, require_profiles=True)
+        if style := core.load().get('firefox_styles', {}).get(core.current_mode()):
+            desktop.apply_firefox_style(style, require_profiles=True)
     with core.wallpaper_lock():
         prefs = core.load()
         prefs.setdefault('desktop_options', {}).setdefault(core.current_mode(), {})['firefox'] = True
@@ -473,6 +476,11 @@ def restore_backup(identifier, areas):
                 elif area == 'firefox':
                     put_firefox(path / 'firefox', enable=manifest['firefox']['enabled'],
                                 image=manifest['firefox']['image'])
+                    styles = manifest['firefox'].get('styles', {})
+                    if style := styles.get(core.current_mode()):
+                        desktop.apply_firefox_style(style)
+                    prefs['firefox_styles'] = styles
+                    core.save(prefs)
                 elif area == 'terminal':
                     restore_terminal(path, manifest)
                 else:

@@ -247,7 +247,7 @@ def firefox_profiles():
     return sorted(profiles)
 
 
-def install_firefox_prefs(profile, enabled):
+def install_firefox_prefs(profile, enabled, *, styled=False):
     path = profile / 'user.js'
     old = path.read_text() if path.is_file() else ''
     start, end = '// Atelier du bureau', '// Fin Atelier du bureau'
@@ -255,7 +255,7 @@ def install_firefox_prefs(profile, enabled):
     remainder = block.sub('', old)
     target = remainder
     managed = (profile / 'chrome/verre-fume-interface.css').is_file()
-    if enabled or managed or start in old:
+    if enabled or styled or managed or start in old:
         # Migrate the original unmarked Atelier preferences on managed profiles.
         legacy = [f'user_pref("{key}", true);' for key in FX_PREFS]
         if managed and all(line in remainder.splitlines() for line in legacy):
@@ -264,26 +264,66 @@ def install_firefox_prefs(profile, enabled):
         # Firefox persists user.js values in prefs.js across restarts.
         keys = FX_PREFS if enabled else FX_PREFS[1:]
         value = 'true' if enabled else 'false'
-        values = ''.join(f'user_pref("{key}", {value});\n' for key in keys)
+        if styled and not enabled:
+            keys = FX_PREFS
+        values = ''.join(f'user_pref("{key}", {"true" if styled and key == FX_PREFS[0] else value});\n' for key in keys)
         target = remainder.rstrip() + f'\n\n{start}\n{values}{end}\n'
     if target != old:
         core.atomic_text(path, target)
 
 
-def apply_firefox(enabled, *, require_profiles=False):
+FIREFOX_PRESETS = {
+    'native': ('Firefox standard', '#202124', 100),
+    'glass': ('Verre transparent', '#191919', 55),
+    'graphite': ('Graphite opaque', '#25252b', 100),
+    'lavender': ('Lavande opaque', '#352945', 100),
+}
+
+
+def apply_firefox_style(style, *, require_profiles=False):
+    preset = style['preset']
+    if preset not in FIREFOX_PRESETS:
+        raise ValueError('Préréglage Firefox inconnu.')
+    color, opacity = style['color'], style['opacity']
+    if not re.fullmatch(r'#[0-9a-fA-F]{6}', color) or not 0 <= opacity <= 100:
+        raise ValueError('Couleur ou opacité Firefox invalide.')
+    return apply_firefox(preset != 'native', require_profiles=require_profiles, style=style)
+
+
+def apply_firefox(enabled, *, require_profiles=False, style=None):
     profiles = firefox_profiles()
     if not profiles and require_profiles:
         raise ValueError('Ouvre Firefox une première fois pour créer son profil.')
     for profile in profiles:
         chrome = profile / 'chrome'
+        glass = enabled and (style is None or style['preset'] == 'glass')
         for target, asset in (('userChrome.css', 'verre-fume-interface.css'),
                               ('userContent.css', 'verre-fume-accueil.css')):
             template = core.DATA / 'ressources/firefox' / asset
-            if enabled and template.is_file() and not (chrome / asset).exists():
+            include = glass if target == 'userChrome.css' else enabled
+            if include and template.is_file() and not (chrome / asset).exists():
                 chrome.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(template, chrome / asset)
-            append_import(chrome / target, asset, enabled and (chrome / asset).is_file())
-        install_firefox_prefs(profile, enabled)
+            append_import(chrome / target, asset, include and (chrome / asset).is_file())
+        rules = ''
+        if enabled and style is not None:
+            background = core.rgba(style['color'], style['opacity'] / 100)
+            foreground = core.on_color(style['color'])
+            rules = f'''
+#navigator-toolbox, #TabsToolbar, #nav-bar {{
+    background: {background} !important;
+    color: {foreground} !important;
+    --toolbar-color: {foreground} !important;
+}}
+panel, menupopup {{
+    --panel-background: {background} !important;
+    --panel-color: {foreground} !important;
+}}
+'''
+            chrome.mkdir(parents=True, exist_ok=True)
+            (chrome / 'userChrome.css').touch(exist_ok=True)
+        core.css_block(chrome / 'userChrome.css', 'apparence Firefox', rules)
+        install_firefox_prefs(profile, glass, styled=enabled)
     return len(profiles)
 
 
@@ -301,7 +341,7 @@ def firefox_image_source(profile=None):
 
 
 def firefox_theme_active():
-    return any(css.is_file() and 'verre-fume-interface.css' in css.read_text()
+    return any(css.is_file() and any(marker in css.read_text() for marker in ('verre-fume-interface.css', '/* Atelier : apparence Firefox */'))
                for css in (profile / 'chrome/userChrome.css' for profile in firefox_profiles()))
 
 
