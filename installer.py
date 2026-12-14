@@ -100,6 +100,10 @@ def install(add_extensions=True, add_shortcuts=True, complete=False):
                     prefs = atelier.load()
                     prefs['examples_installed'] = examples
                     atelier.save(prefs)
+    for preset in sorted((PACKAGE / 'sauvegardes-exemples').glob('*')):
+        for source in sorted(preset.rglob('*')):
+            if source.is_file():
+                write_file(source, data / 'sauvegardes' / preset.name / source.relative_to(preset))
     print('Atelier du bureau installé pour ce compte.')
     if installed:
         print('Extensions préparées. Reconnecte-toi pour que GNOME les détecte.')

@@ -41,6 +41,10 @@ Dans **Raccourcis → Nouveau raccourci**, sélectionne **Alterner les deux mode
 
 Après un changement de mode, rouvre Firefox et Fichiers pour actualiser les fenêtres déjà ouvertes. Si une bascule échoue, l’Atelier tente de réappliquer le mode précédent. Le bouton **Détails** permet de consulter les messages longs.
 
+## Configurations partagées
+
+Le bloc d’installation ajoute deux configurations de Sacha dans **Sauvegardes**. Choisis un profil, clique sur **Restaurer** et sélectionne les catégories voulues. Les profils contiennent les réglages du bureau, les styles Firefox, les couleurs de Kitty et les raccourcis. Les fonds personnels, les images d’accueil et les scripts de terminal sont exclus. L’Atelier sauvegarde tes réglages courants avant la restauration.
+
 ## Compatibilité
 
 Le bloc utilise les outils déjà fournis par les postes de l’IUT, dont Git, curl, Python 3, GTK 4, GNOME, FFmpeg et ffprobe. Les archives de [Kitty](https://github.com/kovidgoyal/kitty) et du [moteur Linux](https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde) sont vérifiées par SHA-256 avant extraction. Certaines scènes exigent les ressources de leur auteur. VSThemes peut limiter les téléchargements et son navigateur intégré dépend de WebKit. Ouvre Firefox au moins une fois pour créer ton profil.

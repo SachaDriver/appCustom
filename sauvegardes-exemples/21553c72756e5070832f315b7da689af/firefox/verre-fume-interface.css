@@ -1,0 +1,106 @@
+/* Verre fumé Firefox */
+:root {
+    --toolbar-bgcolor: rgba(31, 31, 31, .76) !important;
+    --toolbar-color: #f5f5f5 !important;
+    --lwt-text-color: #f5f5f5 !important;
+    --arrowpanel-background: rgba(27, 27, 27, .79) !important;
+    --arrowpanel-color: #f5f5f5 !important;
+    --arrowpanel-border-color: rgba(255,255,255,.25) !important;
+    --arrowpanel-border-radius: 15px !important;
+    --panel-separator-color: rgba(255,255,255,.16) !important;
+    --toolbar-field-background-color: rgba(255,255,255,.09) !important;
+    --toolbar-field-color: #f5f5f5 !important;
+    --toolbar-field-focus-background-color: #303030 !important;
+    --toolbar-field-focus-color: #fff !important;
+}
+#navigator-toolbox {
+    background: linear-gradient(155deg, #363636, #1a1a1a) !important;
+    color: #f5f5f5 !important;
+    border-bottom: 1px solid rgba(255,255,255,.18) !important;
+}
+#TabsToolbar, #PersonalToolbar { background-color: transparent !important; color: #f5f5f5 !important; }
+.tab-background { border-radius: 10px !important; }
+.tabbrowser-tab[selected] .tab-background,
+.tabbrowser-tab[multiselected] .tab-background {
+    background: rgba(255,255,255,.17) !important;
+    border: 1px solid rgba(255,255,255,.22) !important;
+    box-shadow: none !important;
+}
+.tabbrowser-tab:hover:not([selected]) .tab-background { background: rgba(255,255,255,.08) !important; }
+.tabbrowser-tab { color: #f5f5f5 !important; }
+#urlbar-background, #searchbar {
+    border: 1px solid rgba(255,255,255,.22) !important;
+    border-radius: 12px !important;
+}
+#urlbar[open] > #urlbar-background {
+    background: rgba(30,30,30,.94) !important;
+}
+#urlbar[open], .urlbarView { color: #f5f5f5 !important; }
+menupopup {
+    --panel-background: rgba(27,27,27,.79) !important;
+    --panel-color: #f5f5f5 !important;
+    --panel-border-color: rgba(255,255,255,.24) !important;
+    --panel-border-radius: 12px !important;
+}
+menupopup > menu, menupopup > menuitem { color: #f5f5f5 !important; }
+
+/* Transparence de la fenêtre */
+:root, body, #main-window, #navigator-toolbox, #TabsToolbar, #nav-bar,
+#PersonalToolbar, #browser, #appcontent, #tabbrowser-tabbox,
+#tabbrowser-tabpanels, .browserContainer, browser, #sidebar-box {
+    appearance: none !important;
+    background: transparent !important;
+}
+:root {
+    --toolbar-bgcolor: transparent !important;
+    --tabpanel-background-color: transparent !important;
+    --lwt-accent-color: transparent !important;
+    --arrowpanel-background: rgba(25,25,25,.37) !important;
+}
+menupopup { --panel-background: rgba(25,25,25,.37) !important; }
+
+/* Onglets et adresse en verre */
+.tabbrowser-tab:not([selected]):not([multiselected]):not(:hover) .tab-background {
+    background: transparent !important;
+    border-color: transparent !important;
+}
+.tabbrowser-tab[selected] .tab-background {
+    background: rgba(255,255,255,.11) !important;
+    border: 1px solid rgba(255,255,255,.44) !important;
+    box-shadow: 0 2px 6px rgba(0,0,0,.24) !important;
+}
+#urlbar-background, #searchbar { background: rgba(19,19,19,.25) !important; }
+#urlbar[focused] > #urlbar-background {
+    border-color: rgba(255,255,255,.70) !important;
+    box-shadow: 0 0 0 2px rgba(255,255,255,.13) !important;
+}
+#urlbar[open] > #urlbar-background { background: rgba(25,25,25,.66) !important; }
+.urlbarView-row[selected] .urlbarView-row-inner {
+    background-color: rgba(255,255,255,.17) !important;
+    border-radius: 8px !important;
+}
+
+/* Verre fumé sombre */
+#navigator-toolbox {
+    background: linear-gradient(155deg, rgba(42,42,42,.66), rgba(20,20,20,.61)) !important;
+}
+#browser {
+    background-color: rgba(15,15,15,.24) !important;
+}
+:root {
+    --arrowpanel-background: rgba(25,25,25,.64) !important;
+}
+menupopup { --panel-background: rgba(25,25,25,.64) !important; }
+#urlbar-background, #searchbar { background: rgba(19,19,19,.43) !important; }
+#urlbar[open] > #urlbar-background { background: rgba(25,25,25,.76) !important; }
+
+/* Animations Mode animé */
+@media (prefers-reduced-motion: no-preference) {
+    .tab-background, #urlbar-background, .toolbarbutton-icon, .urlbarView-row-inner {
+        transition: background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out !important;
+    }
+    .tabbrowser-tab:hover .tab-icon-image { animation: verre-tab-lift 180ms ease-out; }
+    @keyframes verre-tab-lift {
+        50% { transform: translateY(-2px); }
+    }
+}

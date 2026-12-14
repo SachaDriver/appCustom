@@ -454,7 +454,7 @@ def restore_shortcuts(manifest):
 
 def restore_backup(identifier, areas):
     path, manifest = load_manifest(identifier)
-    selected = set(areas).intersection(AREAS)
+    selected = set(areas).intersection(AREAS, manifest.get('areas', AREAS))
     if not selected:
         raise ValueError('Sélectionne au moins une catégorie à restaurer.')
     save_backup('Avant restauration', checkpoint=True)

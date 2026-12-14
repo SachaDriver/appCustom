@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "id": "bfb84606fb0f54b889af9aa06fd06829",
+  "name": "Configuration de Sacha · profil 1",
+  "created": "2026-12-11T19:43:47.738483+01:00",
+  "include_files": false,
+  "checkpoint": false,
+  "prefs": {},
+  "desktop": {
+    "interface": {
+      "clock-show-date": true,
+      "clock-show-weekday": false,
+      "clock-show-seconds": false,
+      "show-battery-percentage": false,
+      "enable-animations": false
+    },
+    "dock": {
+      "dock-position": "BOTTOM",
+      "dash-max-icon-size": 42,
+      "transparency-mode": "FIXED",
+      "background-opacity": 0.0,
+      "click-action": "focus-or-appspread",
+      "show-mounts-network": true,
+      "custom-theme-customize-running-dots": false,
+      "custom-theme-running-dots-color": "#e2e2e2"
+    },
+    "extensions": [],
+    "glass": false,
+    "zoom": 1.35,
+    "files": [
+      true,
+      true
+    ]
+  },
+  "shortcuts": [
+    {
+      "action": "atelier",
+      "path": "atelier-bureau.desktop"
+    },
+    {
+      "action": "anime",
+      "path": "mode-anime.desktop"
+    },
+    {
+      "action": "serieux",
+      "path": "mode-serieux.desktop"
+    },
+    {
+      "action": "image-firefox",
+      "path": "image-firefox.desktop"
+    }
+  ],
+  "firefox": {
+    "enabled": false,
+    "image": false
+  },
+  "terminal": {
+    "cursor": "Yaru",
+    "cursor_size": 48,
+    "kitty": {
+      "font_size": "13.5",
+      "background_tint": "0.94",
+      "foreground": "#faf0ff",
+      "cursor": "#ff9fce",
+      "active_tab_background": "#f3a5d0"
+    }
+  },
+  "areas": [
+    "desktop",
+    "firefox",
+    "terminal",
+    "shortcuts"
+  ]
+}

@@ -1,0 +1,63 @@
+@import url("verre-fume-image.css");
+/* Verre fumé pour les pages d’accueil de Firefox */
+@-moz-document url-prefix("about:newtab"), url-prefix("about:home") {
+    :root {
+        --newtab-text-primary-color: #f5f5f5 !important;
+        --newtab-text-secondary-color: #dddddd !important;
+        --newtab-background-color: #1c1c1c !important;
+        --newtab-background-color-secondary: rgba(255,255,255,.09) !important;
+        --newtab-element-hover-color: rgba(255,255,255,.16) !important;
+    }
+    body {
+        background: radial-gradient(ellipse at 30% 0%, #474747, transparent 65%),
+                    linear-gradient(145deg, #252525, #151515) fixed !important;
+        color: #f5f5f5 !important;
+    }
+    .search-wrapper .search-handoff-button, .top-site-outer .tile, .card-outer {
+        background-color: rgba(255,255,255,.09) !important;
+        border: 1px solid rgba(255,255,255,.18) !important;
+        border-radius: 14px !important;
+    }
+}
+
+/* Transparence du fond des pages */
+@-moz-document url-prefix("about:newtab"), url-prefix("about:home") {
+    :root, body { background: transparent !important; }
+}
+
+/* Raccourcis translucides */
+@-moz-document url-prefix("about:newtab"), url-prefix("about:home") {
+    .top-sites-list { justify-content: center !important; }
+    .top-site-outer .tile, .search-wrapper .search-handoff-button {
+        background-color: rgba(25,25,25,.28) !important;
+        border: 1px solid rgba(255,255,255,.29) !important;
+    }
+    .top-site-outer:hover .tile { background-color: rgba(255,255,255,.16) !important; }
+    .top-site-outer .title, .search-wrapper {
+        text-shadow: 0 1px 5px #000 !important;
+    }
+}
+
+@-moz-document url-prefix("about:newtab"), url-prefix("about:home") {
+    body {
+        background-repeat: no-repeat !important;
+        background-position: center bottom !important;
+        background-size: min(95vw, 125vh) auto !important;
+        background-attachment: fixed !important;
+    }
+}
+
+/* Animations Mode animé */
+@-moz-document url-prefix("about:newtab"), url-prefix("about:home") {
+    @media (prefers-reduced-motion: no-preference) {
+        .top-site-outer .tile {
+            transition: transform 170ms ease-out, background-color 170ms ease-out !important;
+        }
+        .top-site-outer:hover .tile { transform: translateY(-3px) !important; }
+        .top-sites-list { animation: verre-entree 240ms ease-out; }
+        @keyframes verre-entree {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    }
+}

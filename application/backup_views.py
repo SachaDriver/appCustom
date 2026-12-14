@@ -83,6 +83,8 @@ class BackupPanel:
         content.append(text('L’Atelier sauvegarde d’abord tes réglages actuels.'))
         controls = {}
         for area, name in backups.AREAS.items():
+            if area not in snapshot.get('areas', backups.AREAS):
+                continue
             controls[area] = Gtk.CheckButton(label=name, active=True)
             content.append(controls[area])
         dialog.get_content_area().append(content)
