@@ -1,4 +1,5 @@
 import queue
+import struct
 import subprocess
 import threading
 import zipfile
@@ -17,6 +18,13 @@ if __name__ == '__main__':
         # Avoid stale cursor animation frames in older GTK Wayland clients.
         os.environ.setdefault('GDK_BACKEND', 'x11,wayland')
 
+    # libXcursor on some distributions omits the XDG user icon directory.
+    # Include the directories containing themes installed by the Atelier.
+    default_paths = [str(Path.home() / '.icons'), '/usr/share/icons', '/usr/share/pixmaps']
+    configured = os.environ.get('XCURSOR_PATH', '').split(os.pathsep)
+    paths = [str(Path.home() / '.local/share/icons'), *configured, *default_paths]
+    os.environ['XCURSOR_PATH'] = os.pathsep.join(dict.fromkeys(path for path in paths if path))
+
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 import atelier as core
@@ -24,6 +32,7 @@ from backup_views import BackupPanel
 import desktop_tools as desktop
 from desktop_views import DesktopPanels
 import sources
+from cursor_preview import png_for_cursor
 
 COLOR_LABELS = {
     'panel': 'Barre du haut',
@@ -36,6 +45,20 @@ COLOR_LABELS = {
 }
 FILTERS = {'all': 'Tous les types', **core.KINDS}
 FLOURISH_SCHEMA = 'org.gnome.shell.extensions.flourish'
+
+
+def cursor_role_sources(theme):
+    selections = {}
+    for role in core.CURSOR_ROLES:
+        candidates = core.cursor_role_candidates(role)
+        selected = next((item for item in candidates if item[0] == theme), None)
+        if selected is None:
+            selected = next((item for item in candidates if item[0] == 'Yaru'), None)
+        if selected is None and candidates:
+            selected = candidates[0]
+        if selected:
+            selections[role] = {'theme': selected[0], 'cursor': selected[1]}
+    return selections
 
 
 def column(spacing=12):
@@ -123,6 +146,8 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             .atelier stackswitcher button { padding: 6px; }
             .atelier stacksidebar row { border-radius: 9px; margin: 3px 6px; }
             .atelier .preview { border-radius: 10px; background: #101015; }
+            .atelier .cursor-preview { border-radius: 10px; background: #17191f; padding: 12px; }
+            .atelier .cursor-pack-row { min-height: 46px; padding: 5px 8px; }
             .atelier .library { background: transparent; }
             .atelier .drop-note { padding: 5px 10px; border: 1px dashed alpha(currentColor, .42); border-radius: 6px; }
             .atelier .library row { padding: 9px 10px; border-radius: 6px; }
@@ -276,7 +301,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
     def show_details(self, _):
         window = Gtk.Window(title='Détails de l’opération', transient_for=self, modal=True,
                             default_width=540, default_height=320)
-        body = label(self.status.get_text(), wrap=True)
+        body = label(self.status.get_tooltip_text() or self.status.get_text(), wrap=True)
         body.set_selectable(True)
         body.set_valign(Gtk.Align.START)
         body.add_css_class('page')
@@ -287,7 +312,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
 
     def report(self, text):
         self.details.set_visible(len(text) > 90 or '\n' in text)
-        self.status.set_text(text)
+        self.status.set_text(text.splitlines()[0] if text else '')
         self.status.set_tooltip_text(text)
 
     def perform(self, progress, action, finished, *, on_error=None):
@@ -1184,13 +1209,30 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         cursor = column(8)
         cursor.add_css_class('card')
         cursor.append(label('Packs installés', 'section'))
+        selection = Gtk.Box(spacing=14, vexpand=True)
         self.cursor = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.cursor.add_css_class('boxed-list')
         pack_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
-                                         min_content_height=120, max_content_height=240,
-                                         propagate_natural_height=True)
+                                         min_content_width=410, min_content_height=280,
+                                         max_content_height=360, propagate_natural_height=False,
+                                         vexpand=True)
         pack_scroll.set_child(self.cursor)
-        cursor.append(pack_scroll)
+        selection.append(pack_scroll)
+        preview = column(8)
+        preview.add_css_class('cursor-preview')
+        preview.set_size_request(220, -1)
+        preview.set_valign(Gtk.Align.FILL)
+        preview.append(label('Aperçu du pointeur', 'section'))
+        self.cursor_preview = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
+                                           vexpand=True, hexpand=True)
+        self.cursor_preview.set_size_request(176, 176)
+        preview.append(self.cursor_preview)
+        self.cursor_preview_caption = label('Sélectionne un pack.', 'dim-label', wrap=True)
+        self.cursor_preview_caption.set_justify(Gtk.Justification.CENTER)
+        preview.append(self.cursor_preview_caption)
+        selection.append(preview)
+        cursor.append(selection)
+        self.cursor.connect('row-selected', self.on_cursor_pack_selected)
         self.refresh_cursor_packs(theme)
         self.cursor_size = slider(16, 64, interface.get_int('cursor-size'), ' px')
         cursor.append(setting_row('Taille du curseur', self.cursor_size))
@@ -1201,9 +1243,9 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         page.append(self.apply_pack)
         cursor_imports = Gtk.Box(spacing=8)
         cursor_imports.append(button('Importer un dossier de curseur…', self.choose_cursor_theme))
-        cursor_imports.append(button('Importer un pack ZIP…', self.choose_cursor_pack))
+        cursor_imports.append(button('Importer fichiers ou ZIP…', self.choose_cursor_pack))
         page.append(cursor_imports)
-        page.append(label('Ou assemble chaque forme depuis les thèmes installés. Importer un pack le rend disponible ici sans activer tout son contenu.', 'dim-label', wrap=True))
+        page.append(label('L’import active le premier thème reconnu. Tu peux aussi assembler chaque forme depuis les thèmes installés.', 'dim-label', wrap=True))
         page.append(label('Personnaliser chaque forme', 'section'))
         self.cursor_role_rows = {}
         self.build_cursor_role_rows(page)
@@ -1257,31 +1299,74 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             self.cursor.remove(row)
         for theme in self.cursor_themes:
             name = label(theme)
-            name.set_margin_start(10)
-            name.set_margin_top(6)
-            name.set_margin_bottom(6)
-            self.cursor.append(name)
+            name.set_hexpand(True)
+            row = Gtk.Box(spacing=8)
+            row.add_css_class('cursor-pack-row')
+            row.append(Gtk.Image.new_from_icon_name('input-mouse-symbolic'))
+            row.append(name)
+            self.cursor.append(row)
         index = self.cursor_themes.index(preferred) if preferred in self.cursor_themes else 0
         self.cursor.select_row(self.cursor.get_row_at_index(index))
 
-    def choose_cursor_theme(self, _widget):
-        def finish(theme):
-            self.refresh_cursor_packs(theme)
-            self.refresh_cursor_role_rows()
-            self.report(f'Thème {theme} importé. Sélectionne-le dans Packs installés pour charger le thème entier.')
+    def on_cursor_pack_selected(self, _listbox, row):
+        if row is None:
+            self.cursor_preview.set_paintable(None)
+            self.cursor_preview_caption.set_text('Sélectionne un pack.')
+            return
+        theme = self.cursor_themes[row.get_index()]
+        roots = (core.HOME / '.local/share/icons', core.HOME / '.icons', Path('/usr/share/icons'))
+        folder = next((root / theme / 'cursors' for root in roots
+                       if (root / theme / 'cursors').is_dir()), None)
+        cursor = next((folder / alias for alias in
+                       ('left_ptr', 'default', 'arrow', 'top_left_arrow', 'right_ptr')
+                       if folder and (folder / alias).is_file()), None)
+        try:
+            rendered = png_for_cursor(cursor) if cursor else None
+            texture = Gdk.Texture.new_from_bytes(GLib.Bytes.new(rendered)) if rendered else None
+            self.cursor_preview.set_paintable(texture)
+            if texture:
+                shapes = sum(1 for item in folder.iterdir() if item.is_file() and not item.is_symlink())
+                self.cursor_preview_caption.set_text(
+                    f'{theme} · {shapes} formes · {texture.get_width()} × {texture.get_height()} px')
+            else:
+                self.cursor_preview_caption.set_text(f'{theme} · aucun aperçu de pointeur lisible')
+        except (OSError, ValueError, struct.error, GLib.Error):
+            self.cursor_preview.set_paintable(None)
+            self.cursor_preview_caption.set_text(f'{theme} · aperçu indisponible')
 
+    def select_cursor_theme_roles(self, theme):
+        sources = cursor_role_sources(theme)
+        for role, (dropdown, candidates) in self.cursor_role_rows.items():
+            selection = sources.get(role)
+            pair = (selection['theme'], selection['cursor']) if selection else None
+            index = candidates.index(pair) if pair in candidates else 0
+            dropdown.set_selected(index if candidates else 0)
+
+    def choose_cursor_theme(self, _widget):
         self.choose('Choisir un dossier de thème XCursor', Gtk.FileChooserAction.SELECT_FOLDER,
-                    lambda path: self.perform('Import du thème…', lambda: desktop.import_cursor_theme(path), finish))
+                    lambda path: self.import_and_apply_cursors([path]))
 
     def choose_cursor_pack(self, _widget):
-        def finish(theme):
-            self.refresh_cursor_packs(theme.split(', ', 1)[0])
-            self.refresh_cursor_role_rows()
-            self.report(f'Pack importé · {theme}. Il n’a pas été activé.')
+        self.choose('Choisir des curseurs Windows ou Linux, ou un ZIP', Gtk.FileChooserAction.OPEN,
+                    self.import_and_apply_cursors, multiple=True)
 
-        self.choose('Choisir un pack ZIP de curseurs', Gtk.FileChooserAction.OPEN,
-                    lambda path: self.perform('Import du pack…', lambda: desktop.import_cursor_pack(path), finish),
-                    suffixes={'.zip'})
+    def import_and_apply_cursors(self, paths):
+        size = round(self.cursor_size.get_value())
+
+        def apply():
+            with core.wallpaper_lock():
+                themes = desktop.import_cursor_files(paths)
+                self.apply_cursor_theme(themes[0], size)
+                return themes
+
+        def finish(themes):
+            self.refresh_cursor_packs(themes[0])
+            self.refresh_cursor_role_rows()
+            self.select_cursor_theme_roles(themes[0])
+            extra = f' · {len(themes) - 1} autre(s) thème(s) disponible(s)' if len(themes) > 1 else ''
+            self.report(f'{themes[0]} importé et appliqué{extra}.')
+
+        self.perform('Import et application du curseur…', apply, finish)
 
     def build_cursor_role_rows(self, page):
         panel = column(8)
@@ -1354,15 +1439,22 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             return
         theme = self.cursor_themes[row.get_index()]
         size = round(self.cursor_size.get_value())
-        def apply():
-            with core.wallpaper_lock():
-                core.apply_cursor(theme, size)
-                if core.current_mode() == 'anime':
-                    prefs = core.load()
-                    prefs['cursor_mix_theme'] = theme
-                    core.save(prefs)
-        self.perform('Mise à jour du curseur…', apply,
-                     lambda _: self.report(f'Pack {theme} appliqué. Certains logiciels le lisent à leur prochain lancement.'))
+        def finish(_):
+            self.refresh_cursor_packs(theme)
+            self.refresh_cursor_role_rows()
+            self.select_cursor_theme_roles(theme)
+            self.report(f'Pack {theme} appliqué. Les formes sont synchronisées avec ce pack.')
+        self.perform('Mise à jour du curseur…', lambda: self.apply_cursor_theme(theme, size), finish)
+
+    @staticmethod
+    def apply_cursor_theme(theme, size):
+        with core.wallpaper_lock():
+            core.apply_cursor(theme, size)
+            prefs = core.load()
+            prefs['cursor_role_sources'] = cursor_role_sources(theme)
+            if core.current_mode() == 'anime':
+                prefs['cursor_mix_theme'] = theme
+            core.save(prefs)
 
     def save_kitty(self, _widget):
         settings = {
