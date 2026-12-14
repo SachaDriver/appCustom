@@ -118,7 +118,7 @@ def setting_row(text, widget):
 
 class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
     def __init__(self, app):
-        super().__init__(application=app, title='Atelier du bureau', default_width=1100, default_height=760)
+        super().__init__(application=app, title='Atelier du bureau', default_width=1240, default_height=840)
         Gtk.Settings.get_default().set_property('gtk-application-prefer-dark-theme', True)
         self.prefs = core.load()
         self.dialog = None
@@ -145,10 +145,13 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
                 font-weight: bold;
             }
             .atelier headerbar { background: #1d202a; color: #edf0f7; border-bottom: 1px solid #303541; }
-            .atelier .page { padding: 28px 30px; }
+            .atelier .page { padding: 26px 32px; }
+            .atelier .page-header { padding: 18px 22px; border-radius: 16px; background: linear-gradient(110deg, #253933, #242b3a); }
+            .atelier .page-caption { font-size: 14px; color: #d3dce7; }
+            .atelier .page-icon { color: #a4e2c6; }
             .atelier .navigation { background: #191c24; padding: 14px 10px; }
             .atelier .nav-heading { padding: 3px 8px; font-size: 11px; font-weight: bold; letter-spacing: 1px; }
-            .atelier .nav-row { min-height: 42px; margin: 2px 0; padding: 3px 8px; border-radius: 9px; }
+            .atelier .nav-row { min-height: 35px; margin: 2px 0; padding: 3px 8px; border-radius: 9px; }
             .atelier .nav-row:hover { background: alpha(currentColor, .07); }
             .atelier .nav-row:selected { background: #293a37; color: #d7f6e8; }
             .atelier .nav-icon { color: #a8b2c2; }
@@ -158,7 +161,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             .atelier button.suggested-action:hover { background: #bbf1d8; }
             .atelier button.suggested-action:disabled { background: #414740; color: #b0bbb5; }
             .atelier .mode-icon { color: #a4e2c6; }
-            .atelier .heading { font-size: 27px; font-weight: bold; }
+            .atelier .heading { font-size: 34px; font-weight: bold; }
             .atelier .app-title { font-weight: bold; }
             .atelier .card { padding: 16px; border: 1px solid #303541; border-radius: 14px; background: #1d212b; }
             .atelier .section { font-size: 17px; font-weight: bold; }
@@ -196,6 +199,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
                                           tooltip_text='Aller à une rubrique · Ctrl+K')
         self.nav_search.add_css_class('nav-search')
         self.nav_search.connect('search-changed', self.filter_navigation)
+        self.nav_search.connect('activate', self.open_navigation_result)
         navigation.append(self.nav_search)
         self.nav_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.nav_list.set_placeholder(label('Aucune rubrique trouvée.', 'dim-label', wrap=True))
@@ -210,6 +214,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         nav = Gtk.ToggleButton(icon_name='sidebar-show-symbolic', active=True,
                                tooltip_text='Afficher ou masquer la navigation')
         nav.connect('toggled', lambda widget: side_scroll.set_visible(widget.get_active()))
+        self.nav_toggle = nav
         titlebar.pack_start(nav)
         self.content.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.content.append(self.stack)
@@ -262,27 +267,51 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
 
     def populate_navigation(self):
         pages = self.stack.get_pages()
-        for index in range(pages.get_n_items()):
-            page = pages.get_item(index)
-            key, title = page.get_name(), page.get_title()
-            row = Gtk.ListBoxRow()
-            row.add_css_class('nav-row')
-            row.page_key = key
-            row.search_text = f'{title} {key} {NAV_HINTS.get(key, "")}'.casefold()
-            content = Gtk.Box(spacing=10)
-            icon = Gtk.Image.new_from_icon_name(NAV_ICONS.get(key, 'preferences-other-symbolic'))
-            icon.add_css_class('nav-icon')
-            content.append(icon)
-            content.append(label(title))
-            row.set_child(content)
-            self.nav_rows[key] = row
-            self.nav_list.append(row)
+        titles = {page.get_name(): page.get_title() for page in
+                  (pages.get_item(index) for index in range(pages.get_n_items()))}
+        groups = (
+            ('BUREAU', ('modes', 'wallpaper', 'online')),
+            ('PERSONNALISATION', ('desktop', 'colors', 'animations', 'cursor', 'firefox', 'terminal')),
+            ('OUTILS', ('shortcuts', 'backups', 'health')),
+        )
+        self.nav_groups = {}
+        for group, keys in groups:
+            heading = Gtk.ListBoxRow(selectable=False, activatable=False, can_focus=False)
+            heading.set_child(label(group, 'nav-heading'))
+            self.nav_list.append(heading)
+            self.nav_groups[heading] = keys
+            for key in keys:
+                self.add_navigation_row(key, titles[key])
         self.sync_navigation_selection()
+
+    def add_navigation_row(self, key, title):
+        row = Gtk.ListBoxRow()
+        row.add_css_class('nav-row')
+        row.page_key = key
+        row.search_text = f'{title} {key} {NAV_HINTS.get(key, "")}'.casefold()
+        content = Gtk.Box(spacing=10)
+        icon = Gtk.Image.new_from_icon_name(NAV_ICONS.get(key, 'preferences-other-symbolic'))
+        icon.add_css_class('nav-icon')
+        content.append(icon)
+        content.append(label(title))
+        row.set_child(content)
+        self.nav_rows[key] = row
+        self.nav_list.append(row)
 
     def filter_navigation(self, *_):
         query = self.nav_search.get_text().strip().casefold()
         for row in self.nav_rows.values():
-            row.set_visible(not query or query in row.search_text)
+            row.set_visible(all(word in row.search_text for word in query.split()))
+        for heading, keys in self.nav_groups.items():
+            heading.set_visible(any(self.nav_rows[key].get_visible() for key in keys))
+
+    def open_navigation_result(self, *_):
+        self.filter_navigation()
+        row = next((row for row in self.nav_rows.values() if row.get_visible()), None)
+        if row is not None:
+            self.nav_list.select_row(row)
+            self.navigate_to_row(self.nav_list, row)
+            row.grab_focus()
 
     def navigate_to_row(self, _listbox, row):
         if row is None:
@@ -354,6 +383,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             self.stack.set_visible_child_name('wallpaper')
             self.library_query.grab_focus()
         elif key == Gdk.KEY_k:
+            self.nav_toggle.set_active(True)
             self.nav_search.grab_focus()
             self.nav_search.set_text('')
         elif key == Gdk.KEY_o:
@@ -371,8 +401,18 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
     def page(self, key, title, caption, *, scroll=True):
         page = column(14)
         page.add_css_class('page')
-        page.append(label(title, 'heading'))
-        page.append(label(caption, 'dim-label', wrap=True))
+        header = Gtk.Box(spacing=16)
+        header.add_css_class('page-header')
+        icon = Gtk.Image.new_from_icon_name(NAV_ICONS.get(key, 'preferences-other-symbolic'))
+        icon.set_pixel_size(32)
+        icon.add_css_class('page-icon')
+        header.append(icon)
+        heading = column(4)
+        heading.set_hexpand(True)
+        heading.append(label(title, 'heading'))
+        heading.append(label(caption, 'page-caption', wrap=True))
+        header.append(heading)
+        page.append(header)
         if scroll:
             view = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
             view.set_child(page)
@@ -514,7 +554,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.thumbnails = {}
 
         shelf = Gtk.Box(spacing=12)
-        shelf.set_size_request(-1, 205)
+        shelf.set_size_request(-1, 270)
         scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_width=225)
         scroll.add_css_class('card')
         self.library = Gtk.ListBox()
@@ -556,7 +596,12 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         reset.set_halign(Gtk.Align.START)
         page.append(reset)
 
-        page.append(Gtk.Separator())
+        advanced = Gtk.Expander(label='Affichage du fond fixe et projets Wallpaper Engine')
+        advanced.add_css_class('card')
+        page.append(advanced)
+        page = column(12)
+        page.set_margin_top(12)
+        advanced.set_child(page)
         page.append(label('Affichage du fond fixe', 'section'))
         self.fixed_layout = Gtk.DropDown.new_from_strings(list(core.FIXED_LAYOUTS.values()))
         layout = self.prefs.get('fixed_layout', core.current_background().get('picture-options'))
@@ -1329,10 +1374,16 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         cursor_imports.append(button('Importer fichiers ou ZIP…', self.choose_cursor_pack))
         page.append(cursor_imports)
         page.append(label('L’import active le premier thème reconnu. Tu peux aussi assembler chaque forme depuis les thèmes installés.', 'dim-label', wrap=True))
-        page.append(label('Personnaliser chaque forme', 'section'))
+        custom = Gtk.Expander(label='Personnaliser chaque forme')
+        custom.add_css_class('card')
+        forms = column(10)
+        forms.set_margin_top(12)
+        forms.append(label('Choisis un pack pour chaque forme, puis applique ton mélange.', 'dim-label', wrap=True))
         self.cursor_role_rows = {}
-        self.build_cursor_role_rows(page)
-        page.append(button('Appliquer les formes sélectionnées', self.save_cursor_mix, True))
+        self.build_cursor_role_rows(forms)
+        forms.append(button('Appliquer les formes sélectionnées', self.save_cursor_mix, True))
+        custom.set_child(forms)
+        page.append(custom)
         page = self.page('terminal', 'Kitty', 'En mode animé, Ctrl + Alt + T ouvre Kitty si son lanceur est installé. Ces réglages concernent uniquement Kitty.')
         page.append(label('Contraste et lisibilité', 'section'))
         settings = core.kitty_values()
