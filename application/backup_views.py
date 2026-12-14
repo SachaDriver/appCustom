@@ -138,10 +138,7 @@ class BackupPanel:
             self.refresh_wallpaper_status()
         if 'terminal' in selected:
             interface = Gio.Settings.new('org.gnome.desktop.interface')
-            self.cursor_themes = core.cursor_themes()
-            self.cursor.set_model(Gtk.StringList.new(self.cursor_themes))
-            theme = interface.get_string('cursor-theme')
-            self.cursor.set_selected(self.cursor_themes.index(theme) if theme in self.cursor_themes else 0)
+            self.refresh_cursor_packs(interface.get_string('cursor-theme'))
             self.cursor_size.set_value(interface.get_int('cursor-size'))
             kitty = core.kitty_values()
             self.kitty_font.set_value(float(kitty['font_size']))

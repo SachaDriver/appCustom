@@ -609,7 +609,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             self.cursor_size.set_value(interface.get_int('cursor-size'))
             theme = interface.get_string('cursor-theme')
             if theme in self.cursor_themes:
-                self.cursor.set_selected(self.cursor_themes.index(theme))
+                self.cursor.select_row(self.cursor.get_row_at_index(self.cursor_themes.index(theme)))
             self.global_motion.set_active(interface.get_boolean('enable-animations'))
             self.dock_hover.set_active(core.FLOURISH in core.active_extensions())
             dock = desktop.settings_if_available(core.SCHEMA_DOCK)
@@ -1040,13 +1040,22 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         theme = interface.get_string('cursor-theme')
         cursor = column(8)
         cursor.add_css_class('card')
-        self.cursor = Gtk.DropDown(model=Gtk.StringList.new(self.cursor_themes))
-        self.cursor.set_selected(self.cursor_themes.index(theme) if theme in self.cursor_themes else 0)
-        cursor.append(setting_row('Thème du curseur', self.cursor))
+        cursor.append(label('Packs installés', 'section'))
+        self.cursor = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.cursor.add_css_class('boxed-list')
+        pack_scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                         min_content_height=120, max_content_height=240,
+                                         propagate_natural_height=True)
+        pack_scroll.set_child(self.cursor)
+        cursor.append(pack_scroll)
+        self.refresh_cursor_packs(theme)
         self.cursor_size = slider(16, 64, interface.get_int('cursor-size'), ' px')
         cursor.append(setting_row('Taille du curseur', self.cursor_size))
         page.append(cursor)
-        page.append(button('Appliquer le curseur', self.save_cursor))
+        self.apply_pack = button('Appliquer le pack entier', self.save_cursor, True)
+        self.apply_pack.set_sensitive(self.cursor.get_selected_row() is not None)
+        self.cursor.connect('row-selected', lambda _, row: self.apply_pack.set_sensitive(row is not None))
+        page.append(self.apply_pack)
         cursor_imports = Gtk.Box(spacing=8)
         cursor_imports.append(button('Importer un dossier de curseur…', self.choose_cursor_theme))
         cursor_imports.append(button('Importer un pack ZIP…', self.choose_cursor_pack))
@@ -1085,20 +1094,31 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.kitty_animation_handler = self.kitty_enable_animation.connect('notify::active', self.toggle_kitty_animation)
         page.append(setting_row('Animation Kyubey dans les nouveaux onglets', self.kitty_enable_animation))
 
+    def refresh_cursor_packs(self, preferred=None):
+        self.cursor_themes = core.cursor_themes()
+        while row := self.cursor.get_row_at_index(0):
+            self.cursor.remove(row)
+        for theme in self.cursor_themes:
+            name = label(theme)
+            name.set_margin_start(10)
+            name.set_margin_top(6)
+            name.set_margin_bottom(6)
+            self.cursor.append(name)
+        index = self.cursor_themes.index(preferred) if preferred in self.cursor_themes else 0
+        self.cursor.select_row(self.cursor.get_row_at_index(index))
+
     def choose_cursor_theme(self, _widget):
         def finish(theme):
-            self.cursor_themes = core.cursor_themes()
-            self.cursor.set_model(Gtk.StringList.new(self.cursor_themes))
+            self.refresh_cursor_packs(theme)
             self.refresh_cursor_role_rows()
-            self.report(f'Thème {theme} importé. Il est disponible dans les sélecteurs par forme.')
+            self.report(f'Thème {theme} importé. Sélectionne-le dans Packs installés pour charger le thème entier.')
 
         self.choose('Choisir un dossier de thème XCursor', Gtk.FileChooserAction.SELECT_FOLDER,
                     lambda path: self.perform('Import du thème…', lambda: desktop.import_cursor_theme(path), finish))
 
     def choose_cursor_pack(self, _widget):
         def finish(theme):
-            self.cursor_themes = core.cursor_themes()
-            self.cursor.set_model(Gtk.StringList.new(self.cursor_themes))
+            self.refresh_cursor_packs(theme.split(', ', 1)[0])
             self.refresh_cursor_role_rows()
             self.report(f'Pack importé · {theme}. Il n’a pas été activé.')
 
@@ -1154,9 +1174,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
             return theme
 
         def finish(theme):
-            self.cursor_themes = core.cursor_themes()
-            self.cursor.set_model(Gtk.StringList.new(self.cursor_themes))
-            self.cursor.set_selected(self.cursor_themes.index(theme))
+            self.refresh_cursor_packs(theme)
             self.report(f'Curseurs assemblés et appliqués · {theme}.')
         self.perform('Assemblage des curseurs…', apply, finish)
 
@@ -1174,7 +1192,10 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
                      lambda _: self.report('L’accueil sera actualisé dans le prochain onglet Kitty.'))
 
     def save_cursor(self, _widget):
-        theme = self.cursor_themes[self.cursor.get_selected()]
+        row = self.cursor.get_selected_row()
+        if row is None:
+            return
+        theme = self.cursor_themes[row.get_index()]
         size = round(self.cursor_size.get_value())
         def apply():
             with core.wallpaper_lock():
@@ -1184,7 +1205,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
                     prefs['cursor_mix_theme'] = theme
                     core.save(prefs)
         self.perform('Mise à jour du curseur…', apply,
-                     lambda _: self.report('Curseur appliqué. Certains logiciels le lisent à leur prochain lancement.'))
+                     lambda _: self.report(f'Pack {theme} appliqué. Certains logiciels le lisent à leur prochain lancement.'))
 
     def save_kitty(self, _widget):
         settings = {
