@@ -27,6 +27,7 @@ Le bloc installe l’application, les quatre raccourcis, les extensions compatib
 | Accueil | Voir le mode actif et les fonds associés, basculer, parcourir les favoris ou ouvrir la corbeille. |
 | Fonds d’écran | Importer des fichiers ou un projet complet, chercher et trier, gérer les favoris et choisir le fond de chaque mode. Une scène Wallpaper Engine peut être importée par son dossier complet ou par archive ZIP. Si tu sélectionnes ses fichiers ensemble, Atelier les regroupe depuis `project.json` et conserve leur arborescence. Une vidéo peut servir à créer une image fixe pour le mode sérieux. |
 | Wallhaven | Chercher et importer des fonds fixes. |
+| Pinterest | Ouvrir une recherche dans le navigateur, puis importer une image enregistrée. |
 | Firefox | Choisir le style standard, transparent, graphite ou lavande. Ajuster les couleurs et l’opacité puis enregistrer le résultat pour le mode actif. |
 | Couleurs et Bureau | Régler le dock, la barre du haut, les menus GTK, les couleurs, l’accueil Firefox et les actions de Fichiers. |
 | Animations, Kitty et Curseurs | Régler les effets que ton installation prend en charge, personnaliser Kitty, importer un thème XCursor ou un pack ZIP, puis choisir séparément la forme normale, le lien, le texte, le chargement, le déplacement et les redimensionnements. Le pack importé reste inactif jusqu’à son application. |
@@ -51,6 +52,10 @@ Le bloc d’installation ajoute deux configurations de Sacha dans **Sauvegardes*
 Le bloc utilise les outils déjà fournis par les postes de l’IUT, dont Git, curl, Python 3, GTK 4, GNOME, FFmpeg et ffprobe. Les archives de [Kitty](https://github.com/kovidgoyal/kitty) et du [moteur Linux](https://github.com/WallpaperEngineLover/linux-wallpaperengine-kde) sont vérifiées par SHA-256 avant extraction. Certaines scènes exigent les ressources de leur auteur. Ouvre Firefox au moins une fois pour créer ton profil.
 
 Voir [LICENCES.md](LICENCES.md) pour les extensions et leurs projets d’origine.
+
+## Affichage des fonds fixes
+
+Dans **Fonds d’écran → Affichage du fond fixe**, choisis le cadrage puis clique sur **Appliquer l’affichage**. Le réglage est mémorisé par l’Atelier et s’applique aux images fixes, y compris les captures vidéo utilisées en mode sérieux.
 
 ## Importer un projet téléchargé
 

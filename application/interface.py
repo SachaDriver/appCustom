@@ -1,3 +1,4 @@
+from urllib.parse import urlencode
 import queue
 import subprocess
 import threading
@@ -148,6 +149,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.modes_page()
         self.wallpaper_page()
         self.online_page()
+        self.pinterest_page()
         self.colors_page()
         self.animations_page()
         self.terminal_page()
@@ -415,6 +417,16 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         page.append(reset)
 
         page.append(Gtk.Separator())
+        page.append(label('Affichage du fond fixe', 'section'))
+        self.fixed_layout = Gtk.DropDown.new_from_strings(list(core.FIXED_LAYOUTS.values()))
+        layout = self.prefs.get('fixed_layout', core.current_background().get('picture-options'))
+        self.fixed_layout.set_selected(list(core.FIXED_LAYOUTS).index(layout) if layout in core.FIXED_LAYOUTS else 0)
+        options = Gtk.Box(spacing=8)
+        options.append(self.fixed_layout)
+        options.append(button('Appliquer l’affichage', self.save_fixed_layout))
+        page.append(options)
+        page.append(label('Ce choix est mémorisé pour les images fixes. Il s’applique aussi aux captures utilisées en mode sérieux.', 'dim-label', wrap=True))
+        page.append(Gtk.Separator())
         page.append(label('Importer depuis le Workshop ou VSThemes', 'section'))
         page.append(label('Télécharge le projet dans ton navigateur, puis importe son ZIP ou le dossier extrait. Garde project.json et tous les fichiers ensemble. Les projets Web, vidéo et scène sont acceptés par l’importateur. Le rendu dépend du moteur Linux et des ressources du projet.', 'dim-label', wrap=True))
         links = Gtk.Box(spacing=8)
@@ -437,6 +449,33 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         resume.connect('notify::active', self.save_resume_engine)
         page.append(setting_row('Relancer Wallpaper Engine à la connexion', resume))
         self.rebuild_library()
+
+    def save_fixed_layout(self, _):
+        layout = list(core.FIXED_LAYOUTS)[self.fixed_layout.get_selected()]
+        self.perform('Modification du fond fixe…', lambda: core.set_fixed_layout(layout),
+                     lambda _: self.report(f'Affichage du fond fixe · {core.FIXED_LAYOUTS[layout]}.'))
+
+    def pinterest_page(self):
+        page = self.page('pinterest', 'Pinterest', 'Recherche des fonds sur Pinterest dans ton navigateur, puis importe une image enregistrée sur ton PC.')
+        search = Gtk.SearchEntry(hexpand=True, placeholder_text='Ex. paysage nocturne 4K')
+        search.update_property([Gtk.AccessibleProperty.LABEL], ['Recherche Pinterest'])
+
+        def open_search(*_):
+            query = search.get_text().strip()
+            uri = 'https://www.pinterest.com/search/pins/?' + urlencode({'q': query})
+            try:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+            except GLib.Error as error:
+                self.report(f'Impossible d’ouvrir Pinterest · {error}')
+
+        search.connect('activate', open_search)
+        controls = Gtk.Box(spacing=8)
+        controls.append(search)
+        controls.append(button('Rechercher sur Pinterest', open_search, True))
+        page.append(controls)
+        page.append(button('Importer une image enregistrée…', lambda _: self.choose(
+            'Importer des images', Gtk.FileChooserAction.OPEN, self.import_files,
+            suffixes=core.IMAGE_SUFFIXES, multiple=True)))
 
     def online_page(self):
         wallhaven = self.page('online', 'Wallhaven', 'Recherche des images fixes ou importe le lien d’une fiche Wallhaven.', scroll=False)

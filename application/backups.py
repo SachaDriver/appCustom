@@ -23,7 +23,7 @@ AREAS = {
 PREFS = {
     'desktop': ('animated_appearance', 'colors', 'menu_opacity', 'dock_opacity', 'effect', 'duration', 'motion', 'dock_hover',
                 'desktop_options'),
-    'wallpapers': ('animated_wallpaper', 'fixed_wallpaper', 'last_wallpaper', 'default_background',
+    'wallpapers': ('animated_wallpaper', 'fixed_wallpaper', 'fixed_layout', 'last_wallpaper', 'default_background',
                    'engine_assets', 'resume_engine', 'favorites', 'wallpaper_names'),
     'terminal': ('cursor_role_sources', 'cursor_mix_theme'),
 }

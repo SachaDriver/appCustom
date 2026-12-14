@@ -569,6 +569,27 @@ def current_background():
     return {key: settings.get_string(key) for key in ('picture-uri', 'picture-uri-dark', 'picture-options')}
 
 
+FIXED_LAYOUTS = {
+    'zoom': 'Agrandir et rogner',
+    'scaled': 'Ajuster à l’écran',
+    'stretched': 'Étirer pour remplir',
+    'centered': 'Centrer à taille réelle',
+    'wallpaper': 'Répéter en mosaïque',
+    'spanned': 'Étendre sur les écrans',
+    'none': 'Masquer l’image',
+}
+
+
+def set_fixed_layout(layout):
+    if layout not in FIXED_LAYOUTS:
+        raise ValueError('Mode d’affichage inconnu.')
+    with wallpaper_lock():
+        prefs = load()
+        set_fixed_background({'picture-options': layout})
+        prefs['fixed_layout'] = layout
+        save(prefs)
+
+
 def set_fixed_background(values):
     settings = Gio.Settings.new('org.gnome.desktop.background')
     settings.delay()
@@ -685,7 +706,7 @@ def show_wallpaper(item, prefs):
         require_extension(ENGINE)
     else:
         uri = asset_path(item).as_uri()
-        set_fixed_background({'picture-uri': uri, 'picture-uri-dark': uri, 'picture-options': 'zoom'})
+        set_fixed_background({'picture-uri': uri, 'picture-uri-dark': uri, 'picture-options': prefs.get('fixed_layout', 'zoom')})
 
     previous_players = active_extensions()
     marker = DATA / 'moteur-actif'
@@ -1074,7 +1095,10 @@ def after_mode(mode):
         show_wallpaper(item, prefs)
     else:
         if prefs.get('default_background'):
-            set_fixed_background(prefs['default_background'])
+            background = dict(prefs['default_background'])
+            if 'fixed_layout' in prefs:
+                background['picture-options'] = prefs['fixed_layout']
+            set_fixed_background(background)
         close_other_wallpaper_players('image')
     last = item['id'] if item else None
     if last != prefs.get('last_wallpaper'):
