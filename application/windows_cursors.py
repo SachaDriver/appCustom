@@ -107,14 +107,17 @@ def convert_cursor(source, target, tool, image_module):
                 image = apply_and_mask(data, image, image_module)
                 if image.width > 256 or image.height > 256 or x >= image.width or y >= image.height:
                     raise ValueError(f'Dimensions ou point actif invalide · {source.name}')
-                # Use standard nominal sizes while preserving the original hotspot.
+                # The nominal Xcursor size must match the actual image dimensions;
+                # thumbnails alone leave small Windows cursors tiny at large sizes.
                 for size in (24, 32, 48, 64):
-                    resized = image.copy()
-                    resized.thumbnail((size, size), image_module.Resampling.LANCZOS)
+                    scale = size / max(image.width, image.height)
+                    dimensions = (max(1, round(image.width * scale)),
+                                 max(1, round(image.height * scale)))
+                    resized = image.resize(dimensions, image_module.Resampling.LANCZOS)
                     file = f'{index}-{size}.png'
                     resized.save(f'{scratch}/{file}')
-                    hot_x = min(resized.width - 1, round(x * resized.width / image.width))
-                    hot_y = min(resized.height - 1, round(y * resized.height / image.height))
+                    hot_x = min(resized.width - 1, round(x * scale))
+                    hot_y = min(resized.height - 1, round(y * scale))
                     config.append(f'{size} {hot_x} {hot_y} {file} {delay}')
         subprocess.run([tool, '-', str(target)], input='\n'.join(config) + '\n',
                        text=True, cwd=scratch, check=True, capture_output=True, timeout=15)
