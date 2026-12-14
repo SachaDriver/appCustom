@@ -7,6 +7,16 @@ from pathlib import Path
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('Gdk', '4.0')
+if __name__ == '__main__':
+    import os
+    from gi.module import get_introspection_module
+
+    gtk = get_introspection_module('Gtk')
+    legacy_gtk = (gtk.get_major_version(), gtk.get_minor_version()) < (4, 19)
+    if legacy_gtk and os.environ.get('DISPLAY'):
+        # Avoid stale cursor animation frames in older GTK Wayland clients.
+        os.environ.setdefault('GDK_BACKEND', 'x11,wayland')
+
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 import atelier as core
@@ -80,7 +90,20 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
 
         css = Gtk.CssProvider()
         css.load_from_data(b'''
-            .atelier { background-color: #1b1d24; color: #eeeef4; }
+            window.atelier, window.atelier > .atelier-surface {
+                background: #171b26;
+                color: #eeeef4;
+                opacity: 1;
+            }
+            .atelier .credit {
+                background: #2a3843;
+                color: #c6ead9;
+                border-radius: 12px;
+                padding: 4px 10px;
+                margin: 5px 12px 5px 0;
+                font-size: 11px;
+                font-weight: bold;
+            }
             .atelier headerbar { background: #22242d; color: #eeeef4; }
             .atelier .page { padding: 22px 24px; }
             .atelier stacksidebar, .atelier stacksidebar list { background: #20222a; }
@@ -111,6 +134,7 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
 
         layout = column(0)
         self.add_css_class('atelier')
+        layout.add_css_class('atelier-surface')
         self.content = Gtk.Box()
         self.content.set_vexpand(True)
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, hexpand=True, vexpand=True)
@@ -137,6 +161,9 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.details = button('Détails', self.show_details)
         self.details.set_visible(False)
         footer.append(self.details)
+        credit = label('Made by SachaB', 'credit')
+        credit.set_valign(Gtk.Align.CENTER)
+        footer.append(credit)
         layout.append(footer)
         self.set_child(layout)
 
@@ -269,30 +296,37 @@ class AtelierWindow(Gtk.ApplicationWindow, DesktopPanels, BackupPanel):
         self.spinner.start()
         self.content.set_sensitive(False)
         self.report(progress)
-        self.get_application().hold()
+        app = self.get_application()
+        app.hold()
 
         def complete(result, error):
-            self.spinner.stop()
-            self.content.set_sensitive(True)
-            self.get_application().release()
-            if error is not None:
-                message = str(error).strip() or type(error).__name__
-                self.report(message)
-                if on_error:
-                    on_error(message)
-            else:
-                self.prefs = core.load()
-                finished(result)
-                self.refresh_wallpaper_status()
+            try:
+                if self.get_application() is not app:
+                    return GLib.SOURCE_REMOVE
+                if error is not None:
+                    message = str(error).strip() or type(error).__name__
+                    self.report(message)
+                    if on_error:
+                        on_error(message)
+                else:
+                    self.prefs = core.load()
+                    finished(result)
+                    self.refresh_wallpaper_status()
+            except (OSError, ValueError, RuntimeError, GLib.Error, subprocess.SubprocessError) as error:
+                self.report(f'Actualisation interrompue · {error}')
+            finally:
+                self.spinner.stop()
+                self.content.set_sensitive(True)
+                app.release()
             return GLib.SOURCE_REMOVE
 
         def work():
             try:
                 result = action()
             except Exception as error:
-                GLib.idle_add(complete, None, error)
+                GLib.idle_add(complete, None, error, priority=GLib.PRIORITY_DEFAULT)
             else:
-                GLib.idle_add(complete, result, None)
+                GLib.idle_add(complete, result, None, priority=GLib.PRIORITY_DEFAULT)
 
         threading.Thread(target=work, daemon=True).start()
 

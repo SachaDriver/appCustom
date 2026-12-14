@@ -67,6 +67,76 @@ def check(folder):
             break
         spin(.1)
     assert 'Bibliothèque' in w.health.get_text(), w.status.get_text()
+    def wait_for_action():
+        for _ in range(50):
+            if w.content.get_sensitive():
+                return
+            spin(.1)
+        raise AssertionError(w.status.get_text())
+
+    interface = Gio.Settings.new('org.gnome.desktop.interface')
+    with patch.object(core, 'HOME', folder):
+        for theme in (w.cursor_themes[0], w.cursor_themes[-1], w.cursor_themes[0]):
+            w.cursor.select_row(w.cursor.get_row_at_index(w.cursor_themes.index(theme)))
+            w.apply_pack.emit('clicked')
+            wait_for_action()
+            assert interface.get_string('cursor-theme') == theme
+            assert core.load()['cursor_mix_theme'] == theme
+
+    def fail():
+        raise ValueError('Échec de test')
+
+    w.perform('Test', fail, lambda _: None)
+    wait_for_action()
+    assert w.status.get_text() == 'Échec de test'
+    for layout in ('centered', 'zoom'):
+        w.fixed_layout.set_selected(list(core.FIXED_LAYOUTS).index(layout))
+        w.save_fixed_layout(None)
+        wait_for_action()
+        assert core.current_background()['picture-options'] == layout
+
+    profile = folder / 'firefox'
+    profile.mkdir()
+    with patch.multiple(core, HOME=folder, EXTENSIONS=folder / 'extensions'), \
+         patch.object(ui.desktop, 'firefox_profiles', return_value=[profile]), \
+         patch.object(ui.desktop, 'special_directory', return_value=folder), \
+         patch.object(core, 'active_extensions', return_value=set()), \
+         patch.object(ui.desktop, 'installed_extensions', return_value=set()):
+        for index in range(2):
+            w.stack.set_visible_child_name('wallpaper')
+            w.import_files([image])
+            wait_for_action()
+            entry = w.library.get_selected_row().item['id']
+            w.favorite_selected(None)
+            wait_for_action()
+            assert entry in core.load()['favorites']
+
+            w.stack.set_visible_child_name('colors')
+            opacity = 50 + index
+            w.load_palette(core.COLORS, opacity)
+            w.save_palette(None)
+            wait_for_action()
+            assert core.load()['menu_opacity'] == opacity
+
+            w.stack.set_visible_child_name('firefox')
+            preset = ('graphite', 'lavender')[index]
+            w.firefox_preset.set_selected(list(ui.desktop.FIREFOX_PRESETS).index(preset))
+            w.save_firefox(None)
+            wait_for_action()
+            assert core.load()['firefox_styles']['anime']['preset'] == preset
+
+            w.stack.set_visible_child_name('shortcuts')
+            w.shortcut_name.set_text(f'Essai {index}')
+            w.create_named_shortcut(None)
+            wait_for_action()
+            assert list(folder.glob(f'atelier-action-essai-{index}*.desktop'))
+
+            w.stack.set_visible_child_name('backups')
+            w.backup_name.set_text(f'Essai {index}')
+            w.create_backup(None)
+            wait_for_action()
+            assert w.status.get_text() == f'Essai {index} est enregistrée.'
+
     w.close()
     print('GTK OK')
 
